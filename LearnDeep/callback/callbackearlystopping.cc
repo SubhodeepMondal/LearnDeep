@@ -16,8 +16,7 @@ T config_value(const tf::callback::config &config, std::string_view key,
 
 REGISTER_CALLBACK(
     tf::callback::type::earlystopping,
-    [](const tf::callback::config &config)
-        -> std::unique_ptr<tf::callback::behavior> {
+    [](const tf::callback::config &config) -> tf::callback::behavior * {
       const std::uint64_t *id =
           config.getAs<std::uint64_t>(std::string(tf::callback::parameter::loss_id));
       if (!id || *id == tf::loss::invalid_loss_id)
@@ -30,8 +29,8 @@ REGISTER_CALLBACK(
       const bool minimize =
           config_value<bool>(config, tf::callback::parameter::minimize, true);
 
-      return std::make_unique<CallbackEarlyStopping>(
-          static_cast<tf::loss::loss_id>(*id), patience, min_delta, minimize);
+      return new CallbackEarlyStopping(static_cast<tf::loss::loss_id>(*id),
+                                       patience, min_delta, minimize);
     });
 
 CallbackEarlyStopping::CallbackEarlyStopping(tf::loss::loss_id id, int patience,

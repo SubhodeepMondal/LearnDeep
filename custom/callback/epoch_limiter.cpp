@@ -3,7 +3,6 @@
 
 #include <api/tensor.h>
 
-#include <memory>
 #include <string>
 #include <string_view>
 
@@ -30,12 +29,9 @@ private:
   unsigned max_epochs_{0};
 };
 
-REGISTER_CALLBACK(
-    kEpochLimiterType,
-    [](const tf::callback::config &config)
-        -> std::unique_ptr<tf::callback::behavior> {
-      return std::make_unique<EpochLimiter>(config);
-    });
+REGISTER_CALLBACK(kEpochLimiterType, [](const tf::callback::config &config) {
+  return tf::callback::make_behavior<EpochLimiter>(config);
+});
 
 } // namespace
 

@@ -27,10 +27,6 @@ find_library(LD_LAYER_LIBRARY layer
              PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/layers"
                    "${LD_FRAMEWORK_BUILD_DIR}"
              REQUIRED)
-find_library(LD_LAYER_API_LIBRARY layer_api
-             PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/api"
-                   "${LD_FRAMEWORK_BUILD_DIR}"
-             REQUIRED)
 find_library(LD_CORE_LIBRARY core
              PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/core"
                    "${LD_FRAMEWORK_BUILD_DIR}"
@@ -46,7 +42,6 @@ find_library(LD_CALLBACK_LIBRARY callback
 
 set(LD_FRAMEWORK_LIBRARIES
     "${LD_TENSOR_API_LIBRARY}"
-    "${LD_LAYER_API_LIBRARY}"
     "${LD_LAYER_LIBRARY}"
     "${LD_CORE_LIBRARY}"
     "${LD_LOSS_LIBRARY}"

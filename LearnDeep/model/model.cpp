@@ -184,11 +184,12 @@ void Model::loadTrainingBatch(const std::vector<tf::tensor> &training_inputs,
 }
 
 bool Model::runCallbackBeforeTraining(
-    const std::vector<tf::callback::callback> &callbacks, tf::model &model) {
+    const std::vector<tf::callback::callback> &callbacks) {
+  const tf::callback::context ctx{this->layers, this->losses};
   bool flag = true;
   for (const auto &callback : callbacks)
     if (callback)
-      flag &= callback.call_on_training_begin(model);
+      flag &= callback.call_on_training_begin(ctx);
 
   return flag;
 }
@@ -251,6 +252,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
            unsigned batch_size,
            std::vector<tf::callback::callback> callbacks,
            unsigned verbose, bool training) {
+  (void)model;
 
   tf::history_container hist;
   if (this->inputs.size() != training_inputs.size()) {
@@ -287,7 +289,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
   }
   int randIndex = -1;
 
-  if (!this->runCallbackBeforeTraining(callbacks, model)) {
+  if (!this->runCallbackBeforeTraining(callbacks)) {
     LOG(ERROR) << "Fatal! Callback verification failed. Check callback "
                   "configuration\n";
     this->runCallbackAfterTraining(callbacks);

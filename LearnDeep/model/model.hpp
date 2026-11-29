@@ -125,8 +125,7 @@ private:
                          unsigned batch_index);
 
   bool runCallbackBeforeTraining(
-      const std::vector<tf::callback::callback> &callbacks,
-      tf::model &model);
+      const std::vector<tf::callback::callback> &callbacks);
 
   void runCallbackAfterTraining(
       const std::vector<tf::callback::callback> &callbacks);

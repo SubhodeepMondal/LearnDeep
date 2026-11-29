@@ -153,7 +153,7 @@ public:
   getLossParameterBatchEnd(tf::loss::loss_id id,
                            std::string_view loss_parameter);
 
-  bool callOnTrainingBegin(tf::model &model) override;
+  bool callOnTrainingBegin(const tf::callback::context &ctx) override;
 
   void callOnEpochBegin() override;
 

@@ -613,12 +613,19 @@ tf::loss::loss tf::model::get_model_loss(tf::tensor output) const {
   return this->model_ptr->getModelLoss(output.getPtr());
 }
 
-std::vector<std::uint64_t> tf::model::get_layers() {
+std::vector<std::uint64_t> tf::model::get_layers() const {
   return model_ptr->getLayers();
 }
 
-std::vector<tf::loss::loss_id> tf::model::get_losses() {
+std::vector<tf::loss::loss_id> tf::model::get_losses() const {
   return model_ptr->getLosses();
+}
+
+// Defined here so callback_api.cpp never needs the internal Model definition.
+bool tf::callback::callback::call_on_training_begin(
+    const tf::model &model) const {
+  return call_on_training_begin(
+      tf::callback::context{model.get_layers(), model.get_losses()});
 }
 // --- End Model ---
 

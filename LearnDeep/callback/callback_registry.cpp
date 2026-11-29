@@ -20,7 +20,7 @@ bool CallbackRegistry::registerCallback(const std::string &callback_type,
   return true;
 }
 
-std::unique_ptr<tf::callback::behavior>
+tf::callback::behavior *
 CallbackRegistry::create(const std::string &callback_type,
                          const tf::callback::config &config) const {
   auto it = callback_factories_.find(callback_type);
@@ -29,7 +29,7 @@ CallbackRegistry::create(const std::string &callback_type,
     return nullptr;
   }
 
-  std::unique_ptr<tf::callback::behavior> created = it->second(config);
+  tf::callback::behavior *created = it->second(config);
   if (!created)
     LOG(ERROR) << "Factory for callback '" << callback_type
                << "' returned no callback.\n";

@@ -10,8 +10,8 @@
 
 REGISTER_CALLBACK(
     tf::callback::type::trace,
-    [](const tf::callback::config &) -> std::unique_ptr<tf::callback::behavior> {
-      return std::make_unique<CallbackTrace>();
+    [](const tf::callback::config &) -> tf::callback::behavior * {
+      return new CallbackTrace{};
     });
 
 namespace {
@@ -384,16 +384,16 @@ void CallbackTrace::pruneStaleLossIds() {
   eraseDeadLossMapIds(this->loss_parameters_on_batch_end);
 }
 
-bool CallbackTrace::callOnTrainingBegin(tf::model &model) {
+bool CallbackTrace::callOnTrainingBegin(const tf::callback::context &ctx) {
   this->pruneStaleLayerIds();
   this->pruneStaleLossIds();
-  bool flag = this->verifyLayerCallbackSetup(model.get_layers());
+  bool flag = this->verifyLayerCallbackSetup(ctx.layers);
   if (flag) {
     this->layers_verification_epoch_begin = true;
     this->layers_verification_epoch_end = true;
     this->layers_verification_batch_begin = true;
     this->layers_verification_batch_end = true;
-    flag = flag && this->verifyLossCallbackSetup(model.get_losses());
+    flag = flag && this->verifyLossCallbackSetup(ctx.losses);
     if (flag) {
       this->losses_verification_batch_end = true;
       this->losses_verification_epoch_end = true;

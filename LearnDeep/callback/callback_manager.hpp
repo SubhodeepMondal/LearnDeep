@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <unordered_map>
 
@@ -12,31 +11,37 @@
 
 #include "callback_registry.hpp"
 
-// Owns constructed callback behaviors and hands out stable public ids. Registry
-// ownership keeps built-in callbacks alive for the process lifetime, matching
-// the factory-owned model used by layers, losses and optimizers.
+// Owns constructed callback behaviors, resolves stable public ids, and is the
+// single dispatcher for every callback hook called through the public API.
 class CallbackManager {
 public:
-  using CallbackHandle = std::shared_ptr<tf::callback::behavior>;
+  using Id = tf::callback::callback_id;
 
   static CallbackManager &instance();
 
-  bool registerCallback(std::string_view name,
-                        CallbackRegistry::CallbackFactory factory);
+  bool registerBehavior(std::string_view name,
+                        tf::callback::behavior_factory factory);
 
-  tf::callback::callback_id create(
-      std::string_view name, const tf::callback::config &config = {});
+  Id create(std::string_view name,
+            const tf::callback::config &config = {});
 
-  CallbackHandle getCallback(tf::callback::callback_id id) const;
-  bool contains(tf::callback::callback_id id) const;
+  tf::callback::behavior *find(Id id) const;
+  bool contains(Id id) const;
+
+  bool callOnTrainingBegin(Id id, const tf::callback::context &ctx) const;
+  void callOnTrainingEnd(Id id) const;
+  void callOnEpochBegin(Id id) const;
+  void callOnEpochEnd(Id id) const;
+  void callOnBatchBegin(Id id, unsigned const epoch_no) const;
+  void callOnBatchEnd(Id id, unsigned const epoch_no) const;
+  bool stopEpoch(Id id) const;
 
 private:
   CallbackManager() = default;
 
   CallbackRegistry callback_registry_;
-  std::atomic<tf::callback::callback_id> next_id_{1};
-  std::unordered_map<tf::callback::callback_id, CallbackHandle>
-      live_callbacks_;
+  std::atomic<Id> next_id_{1};
+  std::unordered_map<Id, std::unique_ptr<tf::callback::behavior>> live_;
 };
 
 #endif // _LEARNDEEP_CALLBACK_MANAGER_

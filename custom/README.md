@@ -103,7 +103,9 @@ uses the equivalent `ld_custom_callbacks_load()` anchor.
   provided by `tf::loss::gradient_of()` instead of internal graph headers.
 - The custom callback also has **no** internal-header dependency: it implements
   `tf::callback::behavior`, receives `tf::callback::config`, and registers with
-  `REGISTER_CALLBACK`. All callback loss/layer access is through the public
+  `REGISTER_CALLBACK`. Its factory returns raw `behavior *` ownership through
+  `tf::callback::make_behavior<T>()`; `CallbackManager` in `libcallback.so` owns
+  the created object. All callback loss/layer access is through the public
   handles (`tf::loss::loss::from_id()`, `tf::layer::layer::from_id()`), so no
   internal registry or graph header is needed.
 - The public header itself includes internal headers
@@ -123,6 +125,9 @@ uses the equivalent `ld_custom_callbacks_load()` anchor.
 The loss and callback extension points are now public: `tf::loss::behavior`,
 `tf::loss::config`, `tf::loss::registerBehavior()`, `REGISTER_LOSS()`,
 `tf::callback::behavior`, `tf::callback::config`,
-`tf::callback::registerBehavior()`, and `REGISTER_CALLBACK()` are all declared
-in `<api/tensor.h>`. The same treatment for layers is still a separate design
+`tf::callback::registerBehavior()`, `tf::callback::make_behavior<T>()`, and
+`REGISTER_CALLBACK()` are declared in `<api/callback_api.hpp>`, which
+`<api/tensor.h>` includes. The callback module itself remains under
+`LearnDeep/callback`; all public API code is compiled into the single
+`libtensor_api.so`. The same treatment for layers is still a separate design
 change; custom layers continue to use internal headers.

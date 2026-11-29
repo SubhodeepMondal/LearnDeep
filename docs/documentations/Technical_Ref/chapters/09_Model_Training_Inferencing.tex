@@ -304,8 +304,14 @@ and \texttt{tf::callback::earlystopping} expose their handle via
 \texttt{callback()}. Out-of-tree callbacks implement
 \texttt{tf::callback::behavior}, are configured through
 \texttt{tf::callback::config}, and register with
-\texttt{REGISTER_CALLBACK()}; all of these declarations live in
-\texttt{<api/tensor.h>}. Callback trace and early-stopping logic
+\texttt{REGISTER_CALLBACK()}. These public declarations live in
+\texttt{<api/callback_api.hpp>}, which \texttt{<api/tensor.h>}
+includes; the callback module itself remains under
+\texttt{LearnDeep/callback}, and all public API code is compiled into
+the single \texttt{tensor\_api} library. Factories return raw
+\texttt{behavior *} ownership through
+\texttt{tf::callback::make\_behavior<T>()}, with \texttt{CallbackManager}
+as the only owner and dispatcher. Callback trace and early-stopping logic
 read layers and losses only through public handles
 (\texttt{tf::layer::layer::from_id()} and
 \texttt{tf::loss::loss::from_id()}), so no internal registry or
