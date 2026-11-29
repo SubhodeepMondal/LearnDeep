@@ -1,5 +1,4 @@
 #include <LearnDeep/api/tensor.h>
-#include <callback/callback.hpp>
 #include <gtest/gtest.h>
 #include <losses/loss_registry.hpp>
 #include <optimizers/optimizers.hpp>

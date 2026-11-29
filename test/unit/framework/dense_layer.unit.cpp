@@ -3,7 +3,6 @@
 // library headers
 #include "../LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
-#include <callback/callback.hpp>
 #include <gtest/gtest.h>
 
 #include <iostream>
@@ -1310,63 +1309,63 @@ tf::loss::loss makeSequenceLoss(const std::vector<std::float64_t> &values) {
 TEST(EarlyStoppingTest, StopsAfterPatienceEpochsWithoutImprovement) {
   // Big improvement at epoch 2, then three consecutive stalls (< 0.2 change).
   auto loss = makeSequenceLoss({10.0, 8.0, 7.95, 7.93, 7.92});
-  CallbackEarlyStopping early_stopping(loss.id(),
+  tf::callback::earlystopping early_stopping(loss,
                                        /*patience=*/3, /*min_delta=*/0.2,
                                        /*minimize=*/true);
 
-  EXPECT_FALSE(early_stopping.stopEpoch()); // no losses recorded yet
+  EXPECT_FALSE(early_stopping.stop_epoch()); // no losses recorded yet
 
-  early_stopping.callOnEpochEnd(); // 10.0 -> baseline
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 10.0 -> baseline
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 8.0 -> real improvement, counter reset
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 8.0 -> real improvement, counter reset
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 7.95 -> stall 1
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 7.95 -> stall 1
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 7.93 -> stall 2
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 7.93 -> stall 2
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 7.92 -> stall 3 -> stop
-  EXPECT_TRUE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 7.92 -> stall 3 -> stop
+  EXPECT_TRUE(early_stopping.stop_epoch());
 }
 
 TEST(EarlyStoppingTest, ImprovementResetsThePatienceCounter) {
   auto loss = makeSequenceLoss({10.0, 9.95, 8.0, 7.99, 7.98});
-  CallbackEarlyStopping early_stopping(loss.id(),
+  tf::callback::earlystopping early_stopping(loss,
                                        /*patience=*/2, /*min_delta=*/0.1,
                                        /*minimize=*/true);
 
-  early_stopping.callOnEpochEnd(); // baseline
-  early_stopping.callOnEpochEnd(); // 9.95 -> small change, stall 1
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // baseline
+  early_stopping.call_on_epoch_end(); // 9.95 -> small change, stall 1
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 8.0 -> improvement, counter reset
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 8.0 -> improvement, counter reset
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // stall 1 again
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // stall 1 again
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // stall 2 -> stop
-  EXPECT_TRUE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // stall 2 -> stop
+  EXPECT_TRUE(early_stopping.stop_epoch());
 }
 
 TEST(EarlyStoppingTest, MaximizeModeUsesUpperBound) {
   auto loss = makeSequenceLoss({0.1, 0.5, 0.51, 0.505});
-  CallbackEarlyStopping early_stopping(loss.id(),
+  tf::callback::earlystopping early_stopping(loss,
                                        /*patience=*/2, /*min_delta=*/0.1,
                                        /*minimize=*/false);
 
-  early_stopping.callOnEpochEnd(); // baseline
-  early_stopping.callOnEpochEnd(); // 0.5 -> improvement, counter reset
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // baseline
+  early_stopping.call_on_epoch_end(); // 0.5 -> improvement, counter reset
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 0.51 -> stall 1
-  EXPECT_FALSE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 0.51 -> stall 1
+  EXPECT_FALSE(early_stopping.stop_epoch());
 
-  early_stopping.callOnEpochEnd(); // 0.505 -> stall 2 -> stop
-  EXPECT_TRUE(early_stopping.stopEpoch());
+  early_stopping.call_on_epoch_end(); // 0.505 -> stall 2 -> stop
+  EXPECT_TRUE(early_stopping.stop_epoch());
 }
 
 TEST_F(FrameworkTest, EarlyStopping_StopsTrainingViaFit) {
@@ -1486,25 +1485,25 @@ TEST_F(FrameworkTest, CallbackTrace_RejectsForeignLossRegistration) {
 
   tf::callback::trace valid;
   valid.record_scalar_loss_on_batch_end(own_loss);
-  EXPECT_TRUE(valid.callback()->callOnTrainingBegin(model1));
+  EXPECT_TRUE(valid.call_on_training_begin(model1));
 
   tf::callback::trace foreign_scalar_batch;
   foreign_scalar_batch.record_scalar_loss_on_batch_end(foreign_loss);
-  EXPECT_FALSE(foreign_scalar_batch.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_scalar_batch.call_on_training_begin(model1));
 
   tf::callback::trace foreign_scalar_epoch;
   foreign_scalar_epoch.record_scalar_loss_on_epoch_end(foreign_loss);
-  EXPECT_FALSE(foreign_scalar_epoch.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_scalar_epoch.call_on_training_begin(model1));
 
   tf::callback::trace foreign_tensor_batch;
   foreign_tensor_batch.record_tensor_loss_on_batch_end(
       foreign_loss, tf::loss::parameter::squared_error_predicted_output);
-  EXPECT_FALSE(foreign_tensor_batch.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_tensor_batch.call_on_training_begin(model1));
 
   tf::callback::trace foreign_tensor_epoch;
   foreign_tensor_epoch.record_tensor_loss_on_epoch_end(
       foreign_loss, tf::loss::parameter::squared_error_predicted_output);
-  EXPECT_FALSE(foreign_tensor_epoch.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_tensor_epoch.call_on_training_begin(model1));
 }
 
 TEST_F(FrameworkTest, CallbackTrace_RejectsForeignLayerRegistration) {
@@ -1544,24 +1543,24 @@ TEST_F(FrameworkTest, CallbackTrace_RejectsForeignLayerRegistration) {
   // A model-owned layer must be accepted.
   tf::callback::trace valid;
   valid.record_parameter_on_epoch_begin(dense1, "weight");
-  EXPECT_TRUE(valid.callback()->callOnTrainingBegin(model1));
+  EXPECT_TRUE(valid.call_on_training_begin(model1));
 
   // A layer belonging to a different model must be rejected at every hook.
   tf::callback::trace foreign_epoch_begin;
   foreign_epoch_begin.record_parameter_on_epoch_begin(dense2, "weight");
-  EXPECT_FALSE(foreign_epoch_begin.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_epoch_begin.call_on_training_begin(model1));
 
   tf::callback::trace foreign_epoch_end;
   foreign_epoch_end.record_parameter_on_epoch_end(dense2, "weight");
-  EXPECT_FALSE(foreign_epoch_end.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_epoch_end.call_on_training_begin(model1));
 
   tf::callback::trace foreign_batch_begin;
   foreign_batch_begin.record_parameter_on_batch_begin(dense2, "weight");
-  EXPECT_FALSE(foreign_batch_begin.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_batch_begin.call_on_training_begin(model1));
 
   tf::callback::trace foreign_batch_end;
   foreign_batch_end.record_parameter_on_batch_end(dense2, "weight");
-  EXPECT_FALSE(foreign_batch_end.callback()->callOnTrainingBegin(model1));
+  EXPECT_FALSE(foreign_batch_end.call_on_training_begin(model1));
 }
 
 TEST_F(FrameworkTest, LayerApiExposesInputTensorAliases) {

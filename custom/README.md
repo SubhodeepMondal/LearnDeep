@@ -20,6 +20,9 @@ framework `CMakeLists.txt` is edited to add an experiment here.
 - `layer/` — self-registering custom layer plugin (`custom_layer` shared library).
 - `loss/` — self-registering custom loss plugin (`custom_loss` library):
   `custom_scaled_mse`, a mean squared error with a configurable scale.
+- `callback/` — self-registering custom callback plugin (`custom_callback`
+  library): `custom_epoch_limiter`, a callback that stops after a configured
+  number of epochs.
 - `test/` — standalone tests, one executable per `.cpp` file. Each includes
   **only** `<api/tensor.h>` and links the built libraries and plugins:
   - `custom_layer_test.cpp` — registration, handle validity, parameter access.
@@ -32,15 +35,18 @@ framework `CMakeLists.txt` is edited to add an experiment here.
     custom `scale` layer feeds `squared_error`, callbacks record
     `training_output`, `grad_input`, the loss tensor and its gradient, and all
     values are checked against NumPy reference data.
+  - `custom_callback_test.cpp` — out-of-tree callback registration through
+    `REGISTER_CALLBACK`, construction by name and config, id resolution, and
+    lifecycle methods, using only the public header.
   - `data/` — float64 `.bin` reference data used by the integration test.
   - `generate_custom_scale_data.py` — regenerates that data from the notebook.
 - An `optimizer/` experiment area is **deferred**. Custom optimizer plugins are
   not part of the public extension surface yet; use the built-in `"sgd"` key or
   a preconfigured `tf::optimizer::optimizer` handle with `model.compile()`.
 
-Adding a source file to `layer/`, `loss/` or `test/` is picked up automatically
-by the `CONFIGURE_DEPENDS` globs: layer/loss sources join their plugins, test
-sources become new CTest entries.
+Adding a source file to `layer/`, `loss/`, `callback/` or `test/` is picked up
+automatically by the `CONFIGURE_DEPENDS` globs: plugin sources join their
+libraries, test sources become new CTest entries.
 
 ## Regenerating the integration reference data
 
@@ -73,7 +79,8 @@ handle; no raw optimizer object is exposed to the custom loss.
 `ld_custom_layers_load()` and `ld_custom_losses_load()` so each plugin is
 actually linked and loaded before a handle is created; without them,
 `--as-needed` linkers may drop an otherwise unreferenced `DT_NEEDED` entry and
-the static initializer would never run.
+the static initializer would never run. `custom/test/custom_callback_test.cpp`
+uses the equivalent `ld_custom_callbacks_load()` anchor.
 
 ## Limitations of the "libraries + public header only" boundary
 
@@ -94,6 +101,13 @@ the static initializer would never run.
   `REGISTER_LOSS` macro. It still links against the framework libraries, so an
   ABI change in the public header requires recompilation. Gradient access is
   provided by `tf::loss::gradient_of()` instead of internal graph headers.
+- The custom callback also has **no** internal-header dependency: it implements
+  `tf::callback::behavior`, receives `tf::callback::config`, and registers with
+  `REGISTER_CALLBACK`. Its factory returns raw `behavior *` ownership through
+  `tf::callback::make_behavior<T>()`; `CallbackManager` in `libcallback.so` owns
+  the created object. All callback loss/layer access is through the public
+  handles (`tf::loss::loss::from_id()`, `tf::layer::layer::from_id()`), so no
+  internal registry or graph header is needed.
 - The public header itself includes internal headers
   (`core/framework/MathLibrary.h`, `core/graph/graph_context.hpp`,
   `core/ops/opskernel.h`), so "public header
@@ -108,7 +122,12 @@ the static initializer would never run.
   wrapper struct in `api/tensor.h`. The generic `tf::layer::layer("name", cfg)`
   path needs none of that.
 
-The loss extension point is now public: `tf::loss::behavior`,
-`tf::loss::config`, `tf::loss::registerBehavior()`, and `REGISTER_LOSS()` are
-declared in `<api/tensor.h>`. The same treatment for layers is still a separate
-design change; custom layers continue to use internal headers.
+The loss and callback extension points are now public: `tf::loss::behavior`,
+`tf::loss::config`, `tf::loss::registerBehavior()`, `REGISTER_LOSS()`,
+`tf::callback::behavior`, `tf::callback::config`,
+`tf::callback::registerBehavior()`, `tf::callback::make_behavior<T>()`, and
+`REGISTER_CALLBACK()` are declared in `<api/callback_api.hpp>`, which
+`<api/tensor.h>` includes. The callback module itself remains under
+`LearnDeep/callback`; all public API code is compiled into the single
+`libtensor_api.so`. The same treatment for layers is still a separate design
+change; custom layers continue to use internal headers.

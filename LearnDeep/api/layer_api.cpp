@@ -145,11 +145,16 @@ std::unordered_set<std::string> tf::layer::layer::parameterNames() const {
 
 std::vector<tf::tensor>
 tf::layer::layer::getParameter(std::string_view name) const {
+  return this->getParameter(name, false);
+}
+
+std::vector<tf::tensor>
+tf::layer::layer::getParameter(std::string_view name, bool print_flag) const {
   if (!this->layer_ptr)
     return {};
 
   return ld::detail::copy_output_tensors(
-      this->layer_ptr->getLayerParameter(name));
+      this->layer_ptr->getLayerParameter(name, print_flag));
 }
 
 void tf::layer::layer::setParameter(std::string_view name,

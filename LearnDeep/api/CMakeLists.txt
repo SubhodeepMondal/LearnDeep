@@ -1,36 +1,23 @@
 
 enable_language(CXX)
 
-add_library(layer_api SHARED
-    layer_api.cpp
-    layer_api.h
-)
-
-target_include_directories(layer_api PUBLIC ${CMAKE_SOURCE_DIR})
-
-target_link_libraries(layer_api
-    PUBLIC
-    core
-    layer
-    absl::log
-    absl::log_initialize
-    absl::flags_parse
-)
-
+# Single public API library: tensor, layer, and callback APIs are all exposed
+# through tensor.h / tensor_api.
 add_library(tensor_api SHARED
     tensor.h
     tensor.cpp
     layer_api.h
+    layer_api.cpp
+    callback_api.hpp
+    callback_api.cpp
 )
 
 target_include_directories(tensor_api PUBLIC ${CMAKE_SOURCE_DIR})
-
 
 target_link_libraries(tensor_api
     PUBLIC
     core
     layer
-    layer_api
     loss
     model
     optimizer

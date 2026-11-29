@@ -125,28 +125,27 @@ private:
                          unsigned batch_index);
 
   bool runCallbackBeforeTraining(
-      const std::vector<std::shared_ptr<Callback>> &callbacks,
-      tf::model &model);
+      const std::vector<tf::callback::callback> &callbacks);
 
   void runCallbackAfterTraining(
-      const std::vector<std::shared_ptr<Callback>> &callbacks);
+      const std::vector<tf::callback::callback> &callbacks);
 
   void runCallbackOnEpochBegin(
-      const std::vector<std::shared_ptr<Callback>> &callbacks);
+      const std::vector<tf::callback::callback> &callbacks);
 
   void runCallbackOnEpochEnd(
-      const std::vector<std::shared_ptr<Callback>> &callbacks);
+      const std::vector<tf::callback::callback> &callbacks);
 
   void runCallbackOnBatchBegin(
-      const std::vector<std::shared_ptr<Callback>> &callbacks,
+      const std::vector<tf::callback::callback> &callbacks,
       unsigned const epoch_no);
 
   void
-  runCallbackOnBatchEnd(const std::vector<std::shared_ptr<Callback>> &callbacks,
+  runCallbackOnBatchEnd(const std::vector<tf::callback::callback> &callbacks,
                         unsigned const epoch_no);
 
   bool
-  checkEarlyStopping(const std::vector<std::shared_ptr<Callback>> &callbacks);
+  checkEarlyStopping(const std::vector<tf::callback::callback> &callbacks);
 
   void setTrainingTensorsForInputLayer();
 
@@ -218,8 +217,8 @@ public:
                             const std::vector<tf::tensor> &output,
                             const std::vector<tf::tensor> &valdiation_data = {},
                             unsigned epochs = 10, unsigned batch_size = 1,
-                            std::vector<std::shared_ptr<Callback>> callback =
-                                std::vector<std::shared_ptr<Callback>>(),
+                            std::vector<tf::callback::callback> callbacks =
+                                std::vector<tf::callback::callback>(),
                             unsigned verbose = 0, bool training = true);
 
   /** @file model.hpp basic model implementation */

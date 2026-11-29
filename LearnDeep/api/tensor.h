@@ -22,7 +22,6 @@
 #include <core/graph/graph_context.hpp>
 #include <core/ops/opskernel.h>
 
-class Callback;
 class Dense;
 class Layer;
 class Loss;
@@ -31,16 +30,24 @@ class Optimizer;
 struct LayerConfig;
 
 namespace tf {
+// Forward declaration used by <api/callback_api.hpp>, included at the end.
+struct model;
+
 namespace optimizer {
 class optimizer;
 } // namespace optimizer
 
-// The full layer API is declared in <api/layer_api.h>, included at the end of
-// this header. This forward declaration is enough for callback signatures.
+// Forward declaration for fit() signatures; the full callback API is included
+// at the end of this header.
+namespace callback {
+class callback;
+} // namespace callback
+
+// The full layer and callback APIs live in <api/layer_api.h> and
+// <api/callback_api.hpp>, both included at the end of this header.
 namespace layer {
 class layer;
 } // namespace layer
-
 class tensor {
   // mutable std::vector<Ops *> opsPtr;
   Tensor<std::float64_t> *ptr{nullptr};
@@ -99,7 +106,7 @@ public:
 
   tf::tensor copy() const;
 
-  unsigned getNoOfDimensions();
+  unsigned getNoOfDimensions() const;
 
   const unsigned *getDimensions() const;
 
@@ -287,9 +294,8 @@ public:
                        unsigned batch_size) = 0;
   virtual void backward() = 0;
   virtual void setTargetOutput(const std::vector<tf::tensor> &targets) = 0;
-  virtual std::float64_t
-  calculate(std::vector<tf::tensor> &predicted_output,
-            std::vector<tf::tensor> &target_output) = 0;
+  virtual std::float64_t calculate(std::vector<tf::tensor> &predicted_output,
+                                   std::vector<tf::tensor> &target_output) = 0;
   virtual std::float64_t getScalerLoss() = 0;
   virtual std::float64_t getEpochEndScalerLoss() { return getScalerLoss(); }
   virtual std::vector<tf::tensor *> getParameter(std::string_view name) = 0;
@@ -299,8 +305,8 @@ public:
 
 using behavior_factory =
     std::function<std::unique_ptr<behavior>(const config &)>;
-using behavior_setter = std::function<bool(
-    behavior &, std::string_view, const LossParameterValue &)>;
+using behavior_setter = std::function<bool(behavior &, std::string_view,
+                                           const LossParameterValue &)>;
 
 bool registerBehavior(std::string_view name, behavior_factory factory,
                       behavior_setter setter = {});
@@ -373,13 +379,13 @@ struct config {
 
 #define REGISTER_LOSS(name, ...)                                               \
   namespace {                                                                  \
-  [[maybe_unused]] const bool LD_LOSS_REGISTRATION_CONCAT(                     \
-      ld_loss_registration_, __LINE__) = [] {                                  \
-    const std::string loss_name{name};                                         \
-    if (!tf::loss::registerBehavior(loss_name, __VA_ARGS__))                   \
-      throw std::runtime_error("Failed to register loss: " + loss_name);       \
-    return true;                                                               \
-  }();                                                                         \
+  [[maybe_unused]] const bool                                                  \
+      LD_LOSS_REGISTRATION_CONCAT(ld_loss_registration_, __LINE__) = [] {      \
+        const std::string loss_name{name};                                     \
+        if (!tf::loss::registerBehavior(loss_name, __VA_ARGS__))               \
+          throw std::runtime_error("Failed to register loss: " + loss_name);   \
+        return true;                                                           \
+      }();                                                                     \
   } // namespace
 
 using LossConfig = tf::loss::config;
@@ -411,7 +417,14 @@ public:
   std::float64_t calculate(std::vector<tf::tensor> &predicted_output,
                            std::vector<tf::tensor> &target_output);
 
-  const std::float64_t get_loss();
+  std::float64_t get_loss() const;
+
+  // Epoch-end scalar is the value from the previous completed training graph.
+  std::float64_t get_epoch_end_loss() const;
+
+  // Resolve a live loss from a stable id. Invalid/dead ids produce an inert
+  // handle, so callbacks never need the internal registry.
+  static loss from_id(loss_id id);
 
   std::string get_loss_name();
 
@@ -447,87 +460,6 @@ struct categorical_cross_entropy : public loss {
 
 } // namespace loss
 
-namespace callback {
-typedef struct trace {
-private:
-  std::shared_ptr<Callback> callback_ptr;
-
-public:
-  trace();
-
-  ~trace();
-
-  void record_parameter_on_epoch_begin(
-      const tf::layer::layer &layer_handle,
-      const std::string &trainable_parameter, bool print_flag = false);
-
-  void record_parameter_on_epoch_end(
-      const tf::layer::layer &layer_handle,
-      const std::string &trainable_parameter, bool print_flag = false);
-
-  void record_parameter_on_batch_begin(
-      const tf::layer::layer &layer_handle,
-      const std::string &trainable_parameter, bool print_flag = false);
-
-  void record_parameter_on_batch_end(
-      const tf::layer::layer &layer_handle,
-      const std::string &trainable_parameter, bool print_flag = false);
-
-  void record_scalar_loss_on_epoch_end(tf::loss::loss loss);
-
-  void record_tensor_loss_on_epoch_end(tf::loss::loss loss,
-                                       std::string_view loss_parameter);
-
-  void record_scalar_loss_on_batch_end(tf::loss::loss loss);
-
-  void record_tensor_loss_on_batch_end(tf::loss::loss loss,
-                                       std::string_view loss_parameter);
-
-  std::vector<std::vector<tf::tensor>>
-  get_parameter_on_epoch_begin(const tf::layer::layer &layer_handle,
-                               const std::string &trainable_parameter);
-
-  std::vector<std::vector<tf::tensor>>
-  get_parameter_on_epoch_end(const tf::layer::layer &layer_handle,
-                             const std::string &trainable_parameter);
-
-  std::vector<std::vector<std::vector<tf::tensor>>>
-  get_parameter_on_batch_begin(const tf::layer::layer &layer_handle,
-                               const std::string &trainable_parameter);
-
-  std::vector<std::vector<std::vector<tf::tensor>>>
-  get_parameter_on_batch_end(const tf::layer::layer &layer_handle,
-                             const std::string &trainable_parameter);
-
-  std::vector<std::float64_t> get_scaler_loss_on_epoch_end(tf::loss::loss loss);
-
-  std::vector<std::vector<tf::tensor>> get_tensor_loss_on_epoch_end(
-      tf::loss::loss loss, std::string_view loss_parameter);
-
-  std::vector<std::vector<std::float64_t>>
-  get_scaler_loss_on_batch_end(tf::loss::loss loss);
-
-  std::vector<std::vector<std::vector<tf::tensor>>>
-  get_tensor_loss_on_batch_end(tf::loss::loss loss,
-                               std::string_view loss_parameter);
-
-  std::shared_ptr<Callback> callback() const;
-
-} trace;
-
-typedef struct earlystopping {
-private:
-  std::shared_ptr<Callback> callback_ptr;
-
-public:
-  earlystopping(tf::loss::loss loss, int patience, float min_delta,
-                bool minimize);
-  ~earlystopping() = default;
-
-  std::shared_ptr<Callback> callback() const;
-} earlystopping;
-
-} // namespace callback
 typedef struct history_container {
   std::unordered_map<std::string, std::vector<std::vector<std::float64_t>>>
       batch_history;
@@ -563,7 +495,7 @@ private:
   void
   model_fit(const std::vector<tf::tensor> &inputs,
             const std::vector<tf::tensor> &outputs,
-            std::vector<Callback *> callback_ptr, unsigned epochs = 10,
+            std::vector<tf::callback::callback> callbacks, unsigned epochs = 10,
             unsigned batch_size = 1,
             const std::vector<tf::tensor> &validation_datas = {tf::tensor()},
             unsigned verbose = 0);
@@ -618,8 +550,8 @@ public:
   history_container
   fit(const std::vector<tf::tensor> &inputs,
       const std::vector<tf::tensor> &outputs,
-      std::vector<std::shared_ptr<Callback>> callbacks = {},
-      unsigned epochs = 10, unsigned batch_size = 1,
+      std::vector<tf::callback::callback> callbacks = {}, unsigned epochs = 10,
+      unsigned batch_size = 1,
       const std::vector<tf::tensor> &validation_datas = {tf::tensor()},
       unsigned verbose = 0, bool training = true);
 
@@ -629,9 +561,9 @@ public:
 
   tf::loss::loss get_model_loss(tf::tensor output) const;
 
-  std::vector<std::uint64_t> get_layers();
+  std::vector<std::uint64_t> get_layers() const;
 
-  std::vector<tf::loss::loss_id> get_losses();
+  std::vector<tf::loss::loss_id> get_losses() const;
 
 } model;
 namespace optimizer {
@@ -688,5 +620,6 @@ typedef struct metric {
 
 // Public layer API declarations; tensor.h remains the single public include.
 #include <api/layer_api.h>
+#include <api/callback_api.hpp>
 
 #endif // TENSOR_MAIN_API

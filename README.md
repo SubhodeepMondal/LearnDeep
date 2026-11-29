@@ -159,6 +159,18 @@ Implemented callback functionality includes:
 - **HistoryCallback:** Recording training history.
 - **EarlyStopping:** Stopping training when the configured stopping condition is met.
 
+Callbacks are created as public `tf::callback::callback` handles and passed to
+`model.fit()`. Built-in `tf::callback::trace` and
+`tf::callback::earlystopping` expose their handle through `callback()`.
+The public callback declarations live in `LearnDeep/api/callback_api.hpp` and
+are included by `<api/tensor.h>`; the implementation module remains under
+`LearnDeep/callback`. Out-of-tree callbacks implement `tf::callback::behavior`
+and register with `REGISTER_CALLBACK()` from `<api/tensor.h>`; they never need
+internal callback headers. Factories return raw `behavior *` ownership, and
+`tf::callback::make_behavior<T>()` is the preferred construction helper. Their
+loss and layer access goes through `tf::loss::loss` and `tf::layer::layer`
+handles.
+
 The exact callback behavior depends on its configuration and the current training API.
 
 ---
