@@ -18,8 +18,9 @@ public:
   bool registerCallback(const std::string &callback_type,
                         CallbackFactory factory);
 
-  tf::callback::behavior *create(const std::string &callback_type,
-                                 const tf::callback::config &config) const;
+  // Returns a copy so the caller can invoke the factory without holding a
+  // registry lock. An empty factory means the type is not registered.
+  CallbackFactory factory(const std::string &callback_type) const;
 
   bool contains(const std::string &callback_type) const;
 

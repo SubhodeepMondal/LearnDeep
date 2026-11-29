@@ -1,9 +1,9 @@
 #ifndef _LEARNDEEP_CALLBACK_MANAGER_
 #define _LEARNDEEP_CALLBACK_MANAGER_
 
-#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string_view>
 #include <unordered_map>
 
@@ -39,8 +39,15 @@ public:
 private:
   CallbackManager() = default;
 
+  // Guards registry lookup/insertion, id allocation, and live_ access.
+  // Hook dispatch takes this lock only to resolve the behavior pointer; it is
+  // released before calling user code.
+  mutable std::mutex mutex_;
   CallbackRegistry callback_registry_;
-  std::atomic<Id> next_id_{1};
+  Id next_id_{1};
+
+  // No runtime erase path exists, so a resolved behavior pointer stays alive
+  // for the duration of a hook call.
   std::unordered_map<Id, std::unique_ptr<tf::callback::behavior>> live_;
 };
 

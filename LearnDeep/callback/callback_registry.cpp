@@ -20,20 +20,10 @@ bool CallbackRegistry::registerCallback(const std::string &callback_type,
   return true;
 }
 
-tf::callback::behavior *
-CallbackRegistry::create(const std::string &callback_type,
-                         const tf::callback::config &config) const {
+CallbackRegistry::CallbackFactory
+CallbackRegistry::factory(const std::string &callback_type) const {
   auto it = callback_factories_.find(callback_type);
-  if (it == callback_factories_.end()) {
-    LOG(ERROR) << "Unknown callback type '" << callback_type << "'.\n";
-    return nullptr;
-  }
-
-  tf::callback::behavior *created = it->second(config);
-  if (!created)
-    LOG(ERROR) << "Factory for callback '" << callback_type
-               << "' returned no callback.\n";
-  return created;
+  return it == callback_factories_.end() ? CallbackFactory{} : it->second;
 }
 
 bool CallbackRegistry::contains(const std::string &callback_type) const {
