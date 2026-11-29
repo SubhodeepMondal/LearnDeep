@@ -92,6 +92,11 @@ public:
 
   std::vector<tf::tensor> getParameter(std::string_view name) const;
 
+  // Callback-facing overload that forwards the print flag to the layer's
+  // parameter accessor.
+  std::vector<tf::tensor> getParameter(std::string_view name,
+                                       bool print_flag) const;
+
   void setParameter(std::string_view name, const LayerParameterValue &value);
 
   std::string_view type() const;
@@ -152,6 +157,8 @@ namespace ld::detail {
 inline std::vector<tf::tensor>
 copy_output_tensors(const std::vector<tf::tensor *> &tensors) {
   std::vector<tf::tensor> copies;
+  // tf::tensor's move constructor transfers ownership of the underlying
+  // Tensor, so reserve before copying aliases to avoid reallocation.
   copies.reserve(tensors.size());
   for (const tf::tensor *tensor : tensors)
     if (tensor)

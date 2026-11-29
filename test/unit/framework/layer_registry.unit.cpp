@@ -1,6 +1,5 @@
 #include "../LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
-#include <callback/callback.hpp>
 #include <gtest/gtest.h>
 #include <layers/dense_layer.hpp>
 #include <layers/layer_graph.hpp>
@@ -236,7 +235,7 @@ TEST_F(FrameworkTest, StaleLayerCallbackIdsDoNotBlockTraining) {
 
   tf::model model({x}, outputs);
   model.compile(tf::optimizer::type::sgd, tf::loss::type::squared_error);
-  EXPECT_TRUE(trace.callback()->callOnTrainingBegin(model));
+  EXPECT_TRUE(trace.call_on_training_begin(model));
 
   tf::tensor target;
   target.tf_create(tf_float64, 3, 2);

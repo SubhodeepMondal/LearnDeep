@@ -27,6 +27,10 @@ find_library(LD_LAYER_LIBRARY layer
              PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/layers"
                    "${LD_FRAMEWORK_BUILD_DIR}"
              REQUIRED)
+find_library(LD_LAYER_API_LIBRARY layer_api
+             PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/api"
+                   "${LD_FRAMEWORK_BUILD_DIR}"
+             REQUIRED)
 find_library(LD_CORE_LIBRARY core
              PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/core"
                    "${LD_FRAMEWORK_BUILD_DIR}"
@@ -35,12 +39,18 @@ find_library(LD_LOSS_LIBRARY loss
              PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/losses"
                    "${LD_FRAMEWORK_BUILD_DIR}"
              REQUIRED)
+find_library(LD_CALLBACK_LIBRARY callback
+             PATHS "${LD_FRAMEWORK_BUILD_DIR}/LearnDeep/callback"
+                   "${LD_FRAMEWORK_BUILD_DIR}"
+             REQUIRED)
 
 set(LD_FRAMEWORK_LIBRARIES
     "${LD_TENSOR_API_LIBRARY}"
+    "${LD_LAYER_API_LIBRARY}"
     "${LD_LAYER_LIBRARY}"
     "${LD_CORE_LIBRARY}"
-    "${LD_LOSS_LIBRARY}")
+    "${LD_LOSS_LIBRARY}"
+    "${LD_CALLBACK_LIBRARY}")
 
 # ---------------------------------------------------------------------------
 # layer/ -- self-registering custom layer plugin
@@ -64,6 +74,17 @@ if(CUSTOM_LOSS_SOURCES)
   add_library(custom_loss SHARED ${CUSTOM_LOSS_SOURCES})
   target_include_directories(custom_loss PRIVATE "${LD_FRAMEWORK_INCLUDE_DIR}")
   target_link_libraries(custom_loss PRIVATE ${LD_FRAMEWORK_LIBRARIES})
+endif()
+
+# callback/ -- self-registering custom callback plugin
+# ---------------------------------------------------------------------------
+file(GLOB CUSTOM_CALLBACK_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/callback/*.cpp")
+
+if(CUSTOM_CALLBACK_SOURCES)
+  add_library(custom_callback SHARED ${CUSTOM_CALLBACK_SOURCES})
+  target_include_directories(custom_callback PRIVATE "${LD_FRAMEWORK_INCLUDE_DIR}")
+  target_link_libraries(custom_callback PRIVATE ${LD_FRAMEWORK_LIBRARIES})
 endif()
 
 # optimizer/ -- a future experiment area can be added the same way, without
@@ -91,6 +112,9 @@ foreach(test_source IN LISTS CUSTOM_TEST_SOURCES)
   endif()
   if(TARGET custom_loss)
     target_link_libraries(${test_name} PRIVATE custom_loss)
+  endif()
+  if(TARGET custom_callback)
+    target_link_libraries(${test_name} PRIVATE custom_callback)
   endif()
 
   add_test(NAME ${test_name} COMMAND ${test_name})

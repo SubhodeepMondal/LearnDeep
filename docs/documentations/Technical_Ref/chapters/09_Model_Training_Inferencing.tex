@@ -50,7 +50,7 @@ class Model {
   tf::history_container fit(
       const std::vector<tf::tensor>& inputs,
       const std::vector<tf::tensor>& outputs,
-      std::vector<std::shared_ptr<Callback>> callbacks = {},
+      std::vector<tf::callback::callback> callbacks = {},
       unsigned epochs = 10,
       unsigned batch_size = 1,
       const std::vector<tf::tensor>& validation_data = {},
@@ -232,7 +232,7 @@ process.
 ]
 unsigned epochs = 10;
 unsigned batch_size = 128;
-std::vector<std::shared_ptr<Callback>> callbacks = {};
+std::vector<tf::callback::callback> callbacks = {};
 
 auto history = mymodel.fit(
     {input},
@@ -297,6 +297,19 @@ Callbacks provide a mechanism for observing or responding
 to events during training. Depending on the callback
 implementation, they can be used to record metrics,
 monitor training progress, or control the training process.
+
+Callbacks are passed as public \texttt{tf::callback::callback}
+handles. Built-in callbacks such as \texttt{tf::callback::trace}
+and \texttt{tf::callback::earlystopping} expose their handle via
+\texttt{callback()}. Out-of-tree callbacks implement
+\texttt{tf::callback::behavior}, are configured through
+\texttt{tf::callback::config}, and register with
+\texttt{REGISTER_CALLBACK()}; all of these declarations live in
+\texttt{<api/tensor.h>}. Callback trace and early-stopping logic
+read layers and losses only through public handles
+(\texttt{tf::layer::layer::from_id()} and
+\texttt{tf::loss::loss::from_id()}), so no internal registry or
+graph header is required.
 
 The fit() method returns a history container that preserves
 the training information recorded during execution.

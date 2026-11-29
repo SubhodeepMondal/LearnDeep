@@ -221,6 +221,16 @@ std::float64_t LossRegistry::epochEndScalerLoss(const LossHandle &loss) const {
               : std::numeric_limits<std::float64_t>::max();
 }
 
+// Public loss handle resolution used by callbacks and history. Implemented in
+// the loss library so callback code needs only the public tensor API header.
+tf::loss::loss tf::loss::loss::from_id(loss_id id) {
+  return tf::loss::loss(LossRegistry::instance().lock(id));
+}
+
+std::float64_t tf::loss::loss::get_epoch_end_loss() const {
+  return LossRegistry::instance().epochEndScalerLoss(this->loss_ptr_);
+}
+
 std::string LossRegistry::lossName(const LossHandle &loss) const {
   return loss ? loss->getLossName() : std::string{};
 }

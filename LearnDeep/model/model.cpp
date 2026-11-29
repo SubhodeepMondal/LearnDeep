@@ -7,7 +7,6 @@
 // Library Headers
 #include "model.hpp"
 #include <absl/log/log.h>
-#include <callback/callback.hpp>
 #include <core/utility/initializers.hpp>
 #include <losses/loss.hpp>
 #include <losses/loss_registry.hpp>
@@ -185,59 +184,59 @@ void Model::loadTrainingBatch(const std::vector<tf::tensor> &training_inputs,
 }
 
 bool Model::runCallbackBeforeTraining(
-    const std::vector<std::shared_ptr<Callback>> &callbacks, tf::model &model) {
+    const std::vector<tf::callback::callback> &callbacks, tf::model &model) {
   bool flag = true;
   for (const auto &callback : callbacks)
     if (callback)
-      flag &= callback->callOnTrainingBegin(model);
+      flag &= callback.call_on_training_begin(model);
 
   return flag;
 }
 
 void Model::runCallbackAfterTraining(
-    const std::vector<std::shared_ptr<Callback>> &callbacks) {
+    const std::vector<tf::callback::callback> &callbacks) {
   for (const auto &callback : callbacks)
     if (callback)
-      callback->callOnTrainingEnd();
+      callback.call_on_training_end();
 }
 
 void Model::runCallbackOnEpochBegin(
-    const std::vector<std::shared_ptr<Callback>> &callbacks) {
+    const std::vector<tf::callback::callback> &callbacks) {
   for (const auto &callback : callbacks)
     if (callback)
-      callback->callOnEpochBegin();
+      callback.call_on_epoch_begin();
 }
 
 void Model::runCallbackOnEpochEnd(
-    const std::vector<std::shared_ptr<Callback>> &callbacks) {
+    const std::vector<tf::callback::callback> &callbacks) {
   for (const auto &callback : callbacks)
     if (callback)
-      callback.get()->callOnEpochEnd();
+      callback.call_on_epoch_end();
 }
 
 void Model::runCallbackOnBatchBegin(
-    const std::vector<std::shared_ptr<Callback>> &callbacks,
+    const std::vector<tf::callback::callback> &callbacks,
     unsigned const epoch_no) {
   for (const auto &callback : callbacks)
     if (callback)
-      callback->callOnBatchBegin(epoch_no);
+      callback.call_on_batch_begin(epoch_no);
 }
 
 void Model::runCallbackOnBatchEnd(
-    const std::vector<std::shared_ptr<Callback>> &callbacks,
+    const std::vector<tf::callback::callback> &callbacks,
     unsigned const epoch_no) {
   for (const auto &callback : callbacks)
     if (callback)
-      callback->callOnBatchEnd(epoch_no);
+      callback.call_on_batch_end(epoch_no);
 }
 
 bool Model::checkEarlyStopping(
-    const std::vector<std::shared_ptr<Callback>> &callbacks) {
+    const std::vector<tf::callback::callback> &callbacks) {
   bool stop_epoch = false;
   for (const auto &callback : callbacks) {
     if (!callback)
       continue;
-    stop_epoch = callback.get()->stopEpoch();
+    stop_epoch = callback.stop_epoch();
     if (stop_epoch)
       break;
   }
@@ -250,7 +249,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
            const std::vector<tf::tensor> &training_target,
            const std::vector<tf::tensor> &valdiation_data, unsigned epochs,
            unsigned batch_size,
-           std::vector<std::shared_ptr<Callback>> callback_ptr,
+           std::vector<tf::callback::callback> callbacks,
            unsigned verbose, bool training) {
 
   tf::history_container hist;
@@ -288,12 +287,10 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
   }
   int randIndex = -1;
 
-  std::vector<std::shared_ptr<Callback>> callback(callback_ptr);
-
-  if (!this->runCallbackBeforeTraining(callback, model)) {
+  if (!this->runCallbackBeforeTraining(callbacks, model)) {
     LOG(ERROR) << "Fatal! Callback verification failed. Check callback "
                   "configuration\n";
-    this->runCallbackAfterTraining(callback);
+    this->runCallbackAfterTraining(callbacks);
     this->pred_mapping = false;
     return hist;
   }
@@ -312,7 +309,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
     bool stop_epoch = false;
     for (int i = 0; i < epochs; i++) {
       if (!stop_epoch) {
-        this->runCallbackOnEpochBegin(callback);
+        this->runCallbackOnEpochBegin(callbacks);
 
         for (unsigned batch = 0; batch < upper_bound; batch++) {
           unsigned batch_index = this->selectBatchIndex(randIndex, upper_bound);
@@ -326,7 +323,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
           this->setTargetOutputForLoss(training_target, local_temp_outputs,
                                        batch_index);
 
-          this->runCallbackOnBatchBegin(callback, i);
+          this->runCallbackOnBatchBegin(callbacks, i);
 
           ctx_compute_n_gradient.run(); // forward propagation
           if (training) {
@@ -347,7 +344,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
             optimizer.execute();
           }
 
-          this->runCallbackOnBatchEnd(callback, i);
+          this->runCallbackOnBatchEnd(callbacks, i);
           hist.record_history_on_batch_end(i, losses);
         } // end of batch
 
@@ -365,9 +362,9 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
             this->getEpochlevelLosses(epoch_level_predicted_output,
                                       training_target);
 
-        this->runCallbackOnEpochEnd(callback);
+        this->runCallbackOnEpochEnd(callbacks);
         hist.record_history_on_epoch_end(epoch_level_losses);
-        stop_epoch = this->checkEarlyStopping(callback);
+        stop_epoch = this->checkEarlyStopping(callbacks);
       } else {
         LOG(ERROR)
             << "Early stopping has been triggered, Stopping the epoch at " << i
@@ -375,7 +372,7 @@ Model::fit(tf::model &model, const std::vector<tf::tensor> &training_inputs,
         break;
       }
     } // end of epoch
-    this->runCallbackAfterTraining(callback);
+    this->runCallbackAfterTraining(callbacks);
     this->pred_mapping = false;
   }
   return hist;

@@ -3,6 +3,11 @@
 
 set(ATTACHED_FILES
     callback.hpp
+    callback_api.cpp
+    callback_manager.hpp
+    callback_manager.cpp
+    callback_registry.hpp
+    callback_registry.cpp
     callbacktrace.cc
     callbackearlystopping.cc)
 

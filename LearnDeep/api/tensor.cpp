@@ -1,26 +1,19 @@
-// Library Headers
-#include "tensor.h"
+// C++ Header
+#include <limits>
+#include <numeric>
+#include <optional>
+#include <unordered_map>
+#include <utility>
 
 // Third-party Headers
 #include <absl/log/log.h>
 
 // Library Headers
-#include <callback/callback.hpp>
+#include "tensor.h"
 #include <api/layer_api.h>
-#include <layers/layer_graph.hpp>
-#include <layers/layer_registry.hpp>
-#include <layers/layers.hpp>
-#include <limits>
 #include <losses/loss_registry.hpp>
 #include <model/model.hpp>
-#include <numeric>
-#include <optional>
 #include <optimizers/optimizer_registry.hpp>
-#include <unordered_map>
-#include <utility>
-
-class CallbackTrace;
-class CallbackEarlyStopping;
 
 std::unordered_map<Tensor<std::float64_t> *, tf::tensor *> tf::tensor_nodes;
 std::unordered_set<Tensor<std::float64_t> *> tf::tensor_to_be_spared;
@@ -31,7 +24,9 @@ std::size_t tensor_release_count = 0;
 
 } // namespace
 
-std::size_t tf::released_tensor_count() noexcept { return tensor_release_count; }
+std::size_t tf::released_tensor_count() noexcept {
+  return tensor_release_count;
+}
 
 // --- Default Constructor
 tf::tensor::tensor() : ptr(NULL) {}
@@ -164,7 +159,7 @@ void tf::tensor::release() noexcept {
   this->ptr = nullptr;
 }
 
-unsigned tf::tensor::getNoOfDimensions() {
+unsigned tf::tensor::getNoOfDimensions() const {
   return this->ptr->getNoOfDimensions();
 }
 
@@ -587,13 +582,13 @@ tf::model::~model() { delete model_ptr; }
 tf::history_container
 tf::model::fit(const std::vector<tf::tensor> &inputs,
                const std::vector<tf::tensor> &outputs,
-               std::vector<std::shared_ptr<Callback>> callback_ptr,
+               std::vector<tf::callback::callback> callbacks,
                unsigned epochs, unsigned batch_size,
                const std::vector<tf::tensor> &validation_datas,
                unsigned verbose, bool training) {
 
   return this->model_ptr->fit(*this, inputs, outputs, validation_datas, epochs,
-                              batch_size, callback_ptr, verbose, training);
+                              batch_size, callbacks, verbose, training);
 }
 
 std::vector<tf::tensor>
@@ -627,225 +622,6 @@ std::vector<tf::loss::loss_id> tf::model::get_losses() {
 }
 // --- End Model ---
 
-// --- Callback ---
-tf::callback::trace::trace() {
-  this->callback_ptr = std::make_shared<CallbackTrace>(false);
-}
-
-tf::callback::trace::~trace() {}
-
-void tf::callback::trace::record_parameter_on_epoch_begin(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter, bool print_flag) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->onEpochBeginGetTrainableParameter(layer_handle, trainable_parameter,
-                                          print_flag);
-}
-
-void tf::callback::trace::record_parameter_on_epoch_end(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter, bool print_flag) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->onEpochEndGetTrainableParameter(layer_handle, trainable_parameter,
-                                        print_flag);
-}
-
-void tf::callback::trace::record_parameter_on_batch_begin(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter, bool print_flag) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordTrainableParameterOnBatchBegin(layer_handle, trainable_parameter,
-                                             print_flag);
-}
-
-void tf::callback::trace::record_parameter_on_batch_end(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter, bool print_flag) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordTrainableParameterOnBatchEnd(layer_handle, trainable_parameter,
-                                           print_flag);
-}
-
-void tf::callback::trace::record_scalar_loss_on_epoch_end(tf::loss::loss loss) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordScalerLossEpochEnd(loss.id());
-}
-
-void tf::callback::trace::record_tensor_loss_on_epoch_end(
-    tf::loss::loss loss, std::string_view loss_parameter) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordTensorLossEpochEnd(loss.id(), loss_parameter);
-}
-
-void tf::callback::trace::record_scalar_loss_on_batch_end(tf::loss::loss loss) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordScalerLossBatchEnd(loss.id());
-}
-
-void tf::callback::trace::record_tensor_loss_on_batch_end(
-    tf::loss::loss loss, std::string_view loss_parameter) {
-  static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->recordTensorLossBatchEnd(loss.id(), loss_parameter);
-}
-
-std::vector<std::vector<tf::tensor>>
-tf::callback::trace::get_parameter_on_epoch_begin(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter) {
-  std::vector<std::vector<tf::tensor>> trainable_parametes_on_epoch_begin;
-
-  std::vector<std::vector<tf::tensor *>> vector_vector_tensors =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getTrainableParameterEpochOnBegin(layer_handle,
-                                              trainable_parameter);
-
-  trainable_parametes_on_epoch_begin.resize(vector_vector_tensors.size());
-
-  unsigned i = 0;
-  for (unsigned i = 0; i < vector_vector_tensors.size(); i++) {
-    for (tf::tensor *tensor : vector_vector_tensors[i])
-      trainable_parametes_on_epoch_begin[i].push_back(*tensor);
-  }
-
-  return trainable_parametes_on_epoch_begin;
-}
-
-std::vector<std::vector<tf::tensor>>
-tf::callback::trace::get_parameter_on_epoch_end(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter) {
-  std::vector<std::vector<tf::tensor>> trainable_parametes_on_epoch_end;
-
-  std::vector<std::vector<tf::tensor *>> vector_vector_tensors =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getTrainableParameterEpochOnEnd(layer_handle, trainable_parameter);
-
-  trainable_parametes_on_epoch_end.resize(vector_vector_tensors.size());
-
-  unsigned i = 0;
-  for (unsigned i = 0; i < vector_vector_tensors.size(); i++) {
-    for (tf::tensor *tensor : vector_vector_tensors[i]) {
-      trainable_parametes_on_epoch_end[i].push_back(*tensor);
-    }
-  }
-
-  return trainable_parametes_on_epoch_end;
-}
-
-std::vector<std::vector<std::vector<tf::tensor>>>
-tf::callback::trace::get_parameter_on_batch_begin(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter) {
-  std::vector<std::vector<std::vector<tf::tensor>>>
-      trainable_parametes_on_batch_begin;
-
-  std::vector<std::vector<std::vector<tf::tensor *>>> vector_vector_tensors =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getTrainableParameterBatchOnBegin(layer_handle,
-                                              trainable_parameter);
-
-  trainable_parametes_on_batch_begin.resize(vector_vector_tensors.size());
-
-  for (unsigned j = 0; j < vector_vector_tensors.size(); j++) {
-    trainable_parametes_on_batch_begin[j].resize(
-        vector_vector_tensors[j].size());
-    for (unsigned i = 0; i < vector_vector_tensors[j].size(); i++) {
-      for (tf::tensor *tensor : vector_vector_tensors[j][i])
-        trainable_parametes_on_batch_begin[j][i].push_back(*tensor);
-    }
-  }
-
-  return trainable_parametes_on_batch_begin;
-}
-
-std::vector<std::vector<std::vector<tf::tensor>>>
-tf::callback::trace::get_parameter_on_batch_end(
-    const tf::layer::layer &layer_handle,
-    const std::string &trainable_parameter) {
-  std::vector<std::vector<std::vector<tf::tensor>>>
-      trainable_parametes_on_batch_end;
-
-  std::vector<std::vector<std::vector<tf::tensor *>>> vector_vector_tensors =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getTrainableParameterBatchOnEnd(layer_handle, trainable_parameter);
-
-  trainable_parametes_on_batch_end.resize(vector_vector_tensors.size());
-
-  for (unsigned j = 0; j < vector_vector_tensors.size(); j++) {
-    trainable_parametes_on_batch_end[j].resize(vector_vector_tensors[j].size());
-    for (unsigned i = 0; i < vector_vector_tensors[j].size(); i++) {
-      for (tf::tensor *tensor : vector_vector_tensors[j][i])
-        trainable_parametes_on_batch_end[j][i].push_back(*tensor);
-    }
-  }
-
-  return trainable_parametes_on_batch_end;
-}
-
-std::vector<std::float64_t>
-tf::callback::trace::get_scaler_loss_on_epoch_end(tf::loss::loss loss) {
-  return static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->getScalerLossEpochEnd(loss.id());
-}
-
-std::vector<std::vector<tf::tensor>>
-tf::callback::trace::get_tensor_loss_on_epoch_end(
-    tf::loss::loss loss, std::string_view loss_parameter) {
-  std::vector<std::vector<tf::tensor>> tensor_losses;
-
-  std::vector<std::vector<tf::tensor *>> tensor_loss_ptrs =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getLossParameterEpochEnd(loss.id(), loss_parameter);
-
-  tensor_losses.resize(tensor_loss_ptrs.size());
-  unsigned i = 0;
-  for (std::vector<tf::tensor *> epochs : tensor_loss_ptrs) {
-    for (tf::tensor *tensor_ptr : epochs)
-      tensor_losses[i++].push_back(*tensor_ptr);
-  }
-  return tensor_losses;
-}
-
-std::vector<std::vector<std::float64_t>>
-tf::callback::trace::get_scaler_loss_on_batch_end(tf::loss::loss loss) {
-  return static_cast<CallbackTrace *>(this->callback_ptr.get())
-      ->getScalerLossBatchEnd(loss.id());
-}
-
-std::vector<std::vector<std::vector<tf::tensor>>>
-tf::callback::trace::get_tensor_loss_on_batch_end(
-    tf::loss::loss loss, std::string_view loss_parameter) {
-  std::vector<std::vector<std::vector<tf::tensor>>> tensor_losses;
-
-  std::vector<std::vector<std::vector<tf::tensor *>>> tensor_loss_ptrs =
-      static_cast<CallbackTrace *>(this->callback_ptr.get())
-          ->getLossParameterBatchEnd(loss.id(), loss_parameter);
-
-  tensor_losses.resize(tensor_loss_ptrs.size());
-  for (unsigned i = 0; i < tensor_loss_ptrs.size(); i++) {
-    tensor_losses[i].resize(tensor_loss_ptrs[i].size());
-    for (unsigned j = 0; j < tensor_loss_ptrs[i].size(); j++)
-      for (tf::tensor *tensor_ptr : tensor_loss_ptrs[i][j])
-        tensor_losses[i][j].push_back(*tensor_ptr);
-  }
-  return tensor_losses;
-}
-
-std::shared_ptr<Callback> tf::callback::trace::callback() const {
-  return this->callback_ptr;
-}
-
-tf::callback::earlystopping::earlystopping(tf::loss::loss loss, int patience,
-                                           float min_delta, bool minimize) {
-  this->callback_ptr = std::make_shared<CallbackEarlyStopping>(
-      loss.id(), patience, min_delta, minimize);
-}
-
-std::shared_ptr<Callback> tf::callback::earlystopping::callback() const {
-  return callback_ptr;
-}
-// --- End Callback ...
-
 // --- History ---
 
 void tf::history_container::record_history_on_batch_end(
@@ -856,8 +632,8 @@ void tf::history_container::record_history_on_batch_end(
     this->batch_history["loss"].resize(epoch_no + 1);
 
   for (tf::loss::loss_id id : losses)
-    if (LossRegistry::LossHandle loss = LossRegistry::instance().lock(id))
-      batch_total_loss += LossRegistry::instance().scalerLoss(loss);
+    if (const tf::loss::loss loss = tf::loss::loss::from_id(id))
+      batch_total_loss += loss.get_loss();
 
   this->batch_history["loss"][epoch_no].push_back(batch_total_loss);
 }
@@ -911,7 +687,7 @@ tf::optimizer::optimizer::parameterNames() const {
 std::vector<tf::tensor>
 tf::optimizer::optimizer::getParameter(std::string_view name) const {
   return OptimizerRegistry::instance().optimizerParameters(this->optimizer_ptr_,
-                                                          name);
+                                                           name);
 }
 
 void tf::optimizer::optimizer::setParameter(
@@ -970,7 +746,7 @@ tf::loss::loss::calculate(std::vector<tf::tensor> &predicted_output,
                                             target_output);
 }
 
-const std::float64_t tf::loss::loss::get_loss() {
+std::float64_t tf::loss::loss::get_loss() const {
   return LossRegistry::instance().scalerLoss(this->loss_ptr_);
 }
 
@@ -1003,9 +779,8 @@ void tf::loss::loss::setParameter(std::string_view name,
     return;
   // Dispatch on the canonical type rather than the construction key so that
   // alias-registered losses find their registered setter.
-  LossRegistry::instance().setParameter(std::string(this->type()),
-                                        this->loss_ptr_, std::string(name),
-                                        value);
+  LossRegistry::instance().setParameter(
+      std::string(this->type()), this->loss_ptr_, std::string(name), value);
 }
 
 std::string_view tf::loss::loss::type() const {

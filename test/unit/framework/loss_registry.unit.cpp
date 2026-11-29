@@ -1,5 +1,4 @@
 #include <LearnDeep/api/tensor.h>
-#include <callback/callback.hpp>
 #include <gtest/gtest.h>
 #include <losses/loss_registry.hpp>
 
@@ -136,7 +135,7 @@ TEST(LossRegistryTest, StaleLossCallbackIdsDoNotBlockTraining) {
   const std::vector<tf::tensor> dense_output = dense({x});
   tf::model model({x}, dense_output);
   model.compile(tf::optimizer::type::sgd, tf::loss::type::squared_error);
-  EXPECT_TRUE(trace.callback()->callOnTrainingBegin(model));
+  EXPECT_TRUE(trace.call_on_training_begin(model));
 
   tf::tensor target;
   target.tf_create(tf_float64, 3, 2);

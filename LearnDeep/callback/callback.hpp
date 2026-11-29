@@ -12,22 +12,9 @@
 // Library Headers
 #include <api/tensor.h>
 
-class Callback {
-public:
-  virtual bool callOnTrainingBegin(tf::model &model) { return true; }
-
-  virtual void callOnEpochBegin() {}
-
-  virtual void callOnBatchBegin(unsigned const epoch_no) {}
-
-  virtual void callOnBatchEnd(unsigned const epoch_no) {}
-
-  virtual void callOnEpochEnd() {}
-
-  virtual void callOnTrainingEnd() {}
-
-  virtual bool stopEpoch() { return false; }
-};
+// The internal callback ABI is now the public behavior contract declared in
+// <api/tensor.h>. Built-in callbacks implement that contract directly.
+using Callback = tf::callback::behavior;
 
 class CallbackTrace : public Callback {
 
@@ -49,7 +36,7 @@ class CallbackTrace : public Callback {
       scalar_loss_epoch_end;
   std::unordered_map<
       tf::loss::loss_id,
-      std::unordered_map<std::string, std::vector<std::vector<tf::tensor *>>>>
+      std::unordered_map<std::string, std::vector<std::vector<tf::tensor>>>>
       tensor_loss_epoch_end;
   std::unordered_map<tf::loss::loss_id,
                      std::vector<std::vector<std::float64_t>>>
@@ -57,7 +44,7 @@ class CallbackTrace : public Callback {
   std::unordered_map<
       tf::loss::loss_id,
       std::unordered_map<std::string,
-                         std::vector<std::vector<std::vector<tf::tensor *>>>>>
+                         std::vector<std::vector<std::vector<tf::tensor>>>>>
       tensor_loss_batch_end;
 
   std::unordered_map<tf::layer::layer_id,
@@ -76,21 +63,21 @@ class CallbackTrace : public Callback {
 
   std::unordered_map<
       tf::layer::layer_id,
-      std::unordered_map<std::string, std::vector<std::vector<tf::tensor *>>>>
+      std::unordered_map<std::string, std::vector<std::vector<tf::tensor>>>>
       layer_parameter_on_epoch_begin;
   std::unordered_map<
       tf::layer::layer_id,
-      std::unordered_map<std::string, std::vector<std::vector<tf::tensor *>>>>
+      std::unordered_map<std::string, std::vector<std::vector<tf::tensor>>>>
       layer_parameter_on_epoch_end;
   std::unordered_map<
       tf::layer::layer_id,
       std::unordered_map<std::string,
-                         std::vector<std::vector<std::vector<tf::tensor *>>>>>
+                         std::vector<std::vector<std::vector<tf::tensor>>>>>
       layer_parameter_on_batch_begin;
   std::unordered_map<
       tf::layer::layer_id,
       std::unordered_map<std::string,
-                         std::vector<std::vector<std::vector<tf::tensor *>>>>>
+                         std::vector<std::vector<std::vector<tf::tensor>>>>>
       layer_parameter_on_batch_end;
 
   void pruneStaleLayerIds();
@@ -103,6 +90,7 @@ class CallbackTrace : public Callback {
   bool verifyLossCallbackSetup(std::vector<tf::loss::loss_id> losses);
 
 public:
+  CallbackTrace() : CallbackTrace(false) {}
   CallbackTrace(bool print_callback_log)
       : print_callback_log(print_callback_log){};
   CallbackTrace(unsigned callback_level);
@@ -135,33 +123,33 @@ public:
                                 std::string_view loss_parameter);
 
   /* --- epoch batch vector-tensor --- */
-  std::vector<std::vector<tf::tensor *>>
+  std::vector<std::vector<tf::tensor>>
   getTrainableParameterEpochOnBegin(const tf::layer::layer &layer_handle,
                                     const std::string &trainable_parameter);
 
-  std::vector<std::vector<tf::tensor *>>
+  std::vector<std::vector<tf::tensor>>
   getTrainableParameterEpochOnEnd(const tf::layer::layer &layer_handle,
                                   const std::string &trainable_parameter);
 
   /* --- epoch batch vector-tensor --- */
-  std::vector<std::vector<std::vector<tf::tensor *>>>
+  std::vector<std::vector<std::vector<tf::tensor>>>
   getTrainableParameterBatchOnBegin(const tf::layer::layer &layer_handle,
                                     const std::string &trainable_parameter);
 
-  std::vector<std::vector<std::vector<tf::tensor *>>>
+  std::vector<std::vector<std::vector<tf::tensor>>>
   getTrainableParameterBatchOnEnd(const tf::layer::layer &layer_handle,
                                   const std::string &trainable_parameter);
 
   std::vector<std::float64_t> getScalerLossEpochEnd(tf::loss::loss_id id);
 
-  std::vector<std::vector<tf::tensor *>>
+  std::vector<std::vector<tf::tensor>>
   getLossParameterEpochEnd(tf::loss::loss_id id,
                            std::string_view loss_parameter);
 
   std::vector<std::vector<std::float64_t>>
   getScalerLossBatchEnd(tf::loss::loss_id id);
 
-  std::vector<std::vector<std::vector<tf::tensor *>>>
+  std::vector<std::vector<std::vector<tf::tensor>>>
   getLossParameterBatchEnd(tf::loss::loss_id id,
                            std::string_view loss_parameter);
 
@@ -190,6 +178,10 @@ class CallbackEarlyStopping : public Callback {
 
 public:
   CallbackEarlyStopping(tf::loss::loss_id id, int patience, float min_delta,
+                        bool minimize);
+
+  // Public-handle overload used by the registry factory.
+  CallbackEarlyStopping(tf::loss::loss loss, int patience, float min_delta,
                         bool minimize);
 
   void callOnEpochEnd() override;
