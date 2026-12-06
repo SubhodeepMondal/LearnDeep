@@ -168,7 +168,11 @@ void Opsreducesum::initializeoutput(Tensor<std::float64_t> *output) {
 
   unsigned j = 0;
   for (unsigned i = 0; i < inputs[0]->getNoOfDimensions(); i++) {
-    if (i != this->reduction_dims[j]) {
+    // Once all reduced axes have been consumed, every remaining input axis
+    // belongs in the result.  Checking j against the number of axes also
+    // avoids reading past reduction_dims on the final input dimension.
+    if (j >= this->reduction_dims.size() ||
+        i != this->reduction_dims[j]) {
       resultent_dims.push_back(inputs[0]->getDimensions()[i]);
     } else if (this->keep_dims) {
       resultent_dims.push_back(1);

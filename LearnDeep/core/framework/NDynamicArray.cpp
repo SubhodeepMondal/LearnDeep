@@ -7,9 +7,14 @@
 template <typename T> Tensor<T>::Tensor() {
   dim_iterator = 0;
   nDim = 0;
+  nElem = 0;
   dimension = nullptr;
   arr_dim = nullptr;
   data = nullptr;
+  data_ptr = nullptr;
+  isDiminitialized = false;
+  isinitialized = false;
+  is_grad_required = false;
 }
 
 template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
