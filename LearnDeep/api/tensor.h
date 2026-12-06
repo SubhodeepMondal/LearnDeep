@@ -125,45 +125,7 @@ public:
   void reshape(std::vector<unsigned> dimensions);
   // --- End Of Utility ---
 
-  // ------- eager operations --------
-  tensor operator+(tensor &input_b);
-
-  tensor operator*(tensor &input_b);
-
-  tensor add(tensor &input_b, bool graph_flag = true);
-
-  tensor div(tensor &input_b, bool graph_flag = true);
-
-  tensor greater_than_zero(bool graph_flag = true);
-
-  tensor log(bool graph_flag = true);
-
-  tensor mean(const unsigned dim, bool graph_flag = true);
-
-  tensor matmul(const tensor &input_b, bool graph_flag = true) const;
-
-  tensor mul(tensor &input_b, bool graph_flag = true);
-
-  tensor pow(const unsigned exponent, bool graph_flag = true);
-
-  tensor relu(bool graph_flag = true) const;
-
-  tensor softmax(unsigned const axis = 0, bool graph_flag = true) const;
-
-  tensor sigmoid(bool graph_flag = true);
-
-  tensor scale(const std::float64_t scaleFactor, bool graph_flag = true);
-
-  tensor sqrt(bool graph_flag = true);
-
-  tensor sub(const tensor &input_b, bool graph_flag = true);
-
-  tensor transpose(bool graph_flag = true);
-
   void gradient_required(bool is_grad_required);
-
-  tensor reducesum(std::vector<unsigned> axis, bool keep_dims = false,
-                   bool graph_flag = true) const;
 
   Tensor<std::float64_t> *getPtr() const;
 

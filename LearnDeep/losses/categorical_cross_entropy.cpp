@@ -1,5 +1,6 @@
 // Library Header
 #include <absl/log/log.h>
+#include <api/ops.h>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -94,14 +95,14 @@ CategoricalCrossEntropy::calculate(std::vector<tf::tensor> &predicted_output,
 
   if (predicted_output.size() == 1) {
 
-    tf::tensor temp_log = predicted_output[0].log(false);
+    tf::tensor temp_log = tf::ops::log(predicted_output[0], false);
 
-    tf::tensor temp_diff = temp_log.mul(target_output[0], false);
+    tf::tensor temp_diff = tf::ops::mul(temp_log, target_output[0], false);
 
-    tf::tensor temp_loss_tensor = temp_diff.scale(-1.0f, false);
+    tf::tensor temp_loss_tensor = tf::ops::scale(temp_diff, -1.0f, false);
 
     // Mean over batch
-    temp_loss_tensor = temp_loss_tensor.scale(
+    temp_loss_tensor = tf::ops::scale(temp_loss_tensor, 
         1.0 / predicted_output[0]
                   .getDimensions()[predicted_output[0].getNoOfDimensions() - 1],
         false);

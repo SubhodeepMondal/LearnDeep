@@ -11,7 +11,6 @@
 // Library Headers
 #include "tensor.h"
 #include <api/layer_api.h>
-#include <api/ops.h>
 #include <losses/loss_registry.hpp>
 #include <model/model.hpp>
 #include <optimizers/optimizer_registry.hpp>
@@ -241,81 +240,6 @@ void tf::tensor::reshape(std::vector<unsigned> dimensions) {
 }
 // --- Utilty ---
 
-// ---------------- Eager Mode ---------------
-tf::tensor tf::tensor::matmul(const tensor &input_b, bool graph_flag) const {
-  return tf::ops::matmul(*this, input_b, graph_flag);
-}
-
-tf::tensor tf::tensor::add(tensor &input_b, bool graph_flag) {
-  return tf::ops::add(*this, input_b, graph_flag);
-}
-
-tf::tensor tf::tensor::div(tensor &input_b, bool graph_flag) {
-  return tf::ops::div(*this, input_b, graph_flag);
-}
-
-tf::tensor tf::tensor::greater_than_zero(bool graph_flag) {
-  return tf::ops::greater_than_zero(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::log(bool graph_flag) {
-  return tf::ops::log(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::operator+(tensor &input_b) {
-  return tf::ops::add(*this, input_b, true);
-}
-
-tf::tensor tf::tensor::operator*(tensor &input_b) {
-  return tf::ops::mul(*this, input_b, true);
-}
-
-tf::tensor tf::tensor::sigmoid(bool graph_flag) {
-  return tf::ops::sigmoid(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::scale(const std::float64_t scaleFactor,
-                             bool graph_flag) {
-  return tf::ops::scale(*this, scaleFactor, graph_flag);
-}
-
-tf::tensor tf::tensor::sqrt(bool graph_flag) {
-  return tf::ops::sqrt(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::sub(const tensor &input_b, bool graph_flag) {
-  return tf::ops::sub(*this, input_b, graph_flag);
-}
-
-tf::tensor tf::tensor::transpose(bool graph_flag) {
-  return tf::ops::transpose(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::pow(const unsigned exponent, bool graph_flag) {
-  return tf::ops::pow(*this, exponent, graph_flag);
-}
-
-tf::tensor tf::tensor::relu(bool graph_flag) const {
-  return tf::ops::relu(*this, graph_flag);
-}
-
-tf::tensor tf::tensor::softmax(unsigned const axis, bool graph_flag) const {
-  return tf::ops::softmax(*this, axis, graph_flag);
-}
-
-tf::tensor tf::tensor::mean(const unsigned dim, bool graph_flag) {
-  return tf::ops::mean(*this, dim, graph_flag);
-}
-
-tf::tensor tf::tensor::mul(tensor &input_b, bool graph_flag) {
-  return tf::ops::mul(*this, input_b, graph_flag);
-}
-
-tf::tensor tf::tensor::reducesum(std::vector<unsigned> axis, bool keep_dims,
-                                 bool graph_flag) const {
-  return tf::ops::reducesum(*this, axis, keep_dims, graph_flag);
-}
-// ------------- End Eager Mode -------------
 
 void tf::tensor::gradient_required(bool is_grad_required) {
   if (ptr) {
