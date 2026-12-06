@@ -9,9 +9,9 @@
 
 ## Phase status
 - [x] Phase 0 (`1df4f83`): Added separate API integration for ops (`tf::ops::*`, wrappers wired into `tensor_api`).
-- [ ] Phase 1: Core type split/rename (no inheritance) + core compile fixes.
-- [ ] Phase 2: API bridge + repo-wide compile/test fixes (`tf::ops` -> `TensorOperations`, remove old member-op coupling).
-- [ ] Phase 3: Call-site cleanup/migration and validation.
+- [x] Phase 1 (`db79317`): Core type split/rename (no inheritance) + core compile fixes.
+- [x] Phase 2 (`2fd3517`): API/core runtime migrated to `TensorOperations` / `tf::ops` (layers/loss/optimizer paths).
+- [x] Phase 3 (this phase): Validation + plan cleanup; kept `tf::tensor` member-op wrappers for compatibility (tests/benchmarks still use them).
 
 ## Target design
 
