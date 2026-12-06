@@ -2,6 +2,7 @@
 #include <LearnDeep/api/tensor.h>
 #include <api/ops.h>
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 TEST_F(MathTest, MatrixReductionSum_Test_1) {
 
@@ -81,4 +82,26 @@ TEST_F(MathTest, MatrixReductionSum_Test_3) {
 
     tf::tensor A_grad = ctx.get_gradient(A);
   }
+}
+
+TEST_F(MathTest, ReductionSumRejectsDuplicateAxes) {
+  tf::tensor input;
+  input.tf_create(tf_float64, 2, 3, 4);
+
+  EXPECT_THROW(tf::ops::reducesum(input, {1, 1}), std::invalid_argument);
+}
+
+TEST_F(MathTest, ReductionSumKeepDimsPreservesReducedAxes) {
+  std::float64_t values[] = {1, 2, 3, 4, 5, 6};
+  tf::tensor input;
+  input.tf_create(tf_float64, 2, 3);
+  input.tensor_of(values);
+
+  const tf::tensor result = tf::ops::reducesum(input, {1}, true, false);
+
+  ASSERT_EQ(result.getNoOfDimensions(), 2);
+  EXPECT_EQ(result.getDimensions()[0], 2);
+  EXPECT_EQ(result.getDimensions()[1], 1);
+  EXPECT_DOUBLE_EQ(result.getData()[0], 9.0);
+  EXPECT_DOUBLE_EQ(result.getData()[1], 12.0);
 }

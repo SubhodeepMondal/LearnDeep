@@ -10,6 +10,7 @@
 #include <core/ops/opskernel.h>
 
 #include "kernelmanager.h"
+#include "broadcast_validation.hpp"
 
 void Opsdiv::compute() {
   unsigned j = 0;
@@ -131,6 +132,7 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
 }
 
 void Opsdiv::initializeinputs(Tensor<std::float64_t> **inputs) {
+  validate_elementwise_operands(inputs);
   unsigned i;
   // this->inputs = new Tensor<std::float64_t> *[this->no_of_inputs];
 
