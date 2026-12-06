@@ -67,7 +67,7 @@ Mapping:
 
 ### Phase 5
 - Migrate remaining non-test runtime/source call sites to `tf::ops`.
-- Add missing `#include <api/ops.h>` where needed.
+- Add missing `#include <api/ops_api.h>` where needed.
 
 ### Phase 6
 - Migrate unit tests/benchmarks to `tf::ops`.

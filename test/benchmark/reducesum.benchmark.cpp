@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Graph reducesum --------

@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager Matmul --------
@@ -21,7 +21,7 @@ static void mat_matmul_eager_tensor(benchmark::State &state) {
   // }
 
   for (auto _ : state) {
-    C = tf::ops::matmul(A, B);             // Perform matrix Matmul
+    C = tf::ops::matmul(A, B);   // Perform matrix Matmul
     benchmark::DoNotOptimize(C); // Prevent compiler optimization
   }
 

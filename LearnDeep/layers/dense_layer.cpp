@@ -4,9 +4,9 @@
 #include "layer_registry.hpp"
 #include "layers.hpp"
 #include <absl/log/log.h>
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
-#include <api/ops.h>
 #include <optimizers/optimizers.hpp>
 #include <vector>
 
@@ -265,7 +265,8 @@ Dense::getLayerParameter(std::string_view layer_parameter, bool print_flag) {
   } else if (layer_parameter == training_input) {
     LOG(INFO) << "Layer: Dense, training input:\n";
     for (const tf::tensor *training_input : this->getTrainingInputAliases())
-      layer_parameter_tensor.push_back(const_cast<tf::tensor *>(training_input));
+      layer_parameter_tensor.push_back(
+          const_cast<tf::tensor *>(training_input));
   } else if (layer_parameter == training_weight) {
     LOG(INFO) << "Layer: Dense, training weight:\n";
     layer_parameter_tensor.push_back(&this->training_weight);

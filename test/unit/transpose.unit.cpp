@@ -1,6 +1,6 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
 #include <algorithm>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"

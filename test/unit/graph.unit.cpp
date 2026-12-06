@@ -1,6 +1,6 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 TEST_F(MathTest, GraphCreation_test) {

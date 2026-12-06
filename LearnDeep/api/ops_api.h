@@ -10,10 +10,14 @@
 namespace tf {
 namespace ops {
 
-tf::tensor add(const tf::tensor &a, const tf::tensor &b, bool graph_flag = true);
-tf::tensor sub(const tf::tensor &a, const tf::tensor &b, bool graph_flag = true);
-tf::tensor mul(const tf::tensor &a, const tf::tensor &b, bool graph_flag = true);
-tf::tensor div(const tf::tensor &a, const tf::tensor &b, bool graph_flag = true);
+tf::tensor add(const tf::tensor &a, const tf::tensor &b,
+               bool graph_flag = true);
+tf::tensor sub(const tf::tensor &a, const tf::tensor &b,
+               bool graph_flag = true);
+tf::tensor mul(const tf::tensor &a, const tf::tensor &b,
+               bool graph_flag = true);
+tf::tensor div(const tf::tensor &a, const tf::tensor &b,
+               bool graph_flag = true);
 tf::tensor matmul(const tf::tensor &a, const tf::tensor &b,
                   bool graph_flag = true);
 

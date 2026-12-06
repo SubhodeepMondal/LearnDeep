@@ -1,6 +1,6 @@
 // Library Header
 #include <absl/log/log.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -11,12 +11,12 @@
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 
-REGISTER_INTERNAL_LOSS(
-    "categorical_cross_entropy",
-    [](const LossConfig &config) -> std::unique_ptr<Loss> {
-      return std::make_unique<CategoricalCrossEntropy>(
-          lossInputs(config), lossName(config, "categorical_cross_entropy"));
-    });
+REGISTER_INTERNAL_LOSS("categorical_cross_entropy",
+                       [](const LossConfig &config) -> std::unique_ptr<Loss> {
+                         return std::make_unique<CategoricalCrossEntropy>(
+                             lossInputs(config),
+                             lossName(config, "categorical_cross_entropy"));
+                       });
 
 std::string_view CategoricalCrossEntropy::type() const {
   return tf::loss::type::categorical_cross_entropy;
@@ -68,7 +68,7 @@ void CategoricalCrossEntropy::forward(std::vector<tf::tensor *> inputs,
   this->loss_tensor = tf::ops::scale(
       this->loss_tensor_batch,
       1.0 / training_input
-                 .getDimensions()[training_input.getNoOfDimensions() - 1]);
+                .getDimensions()[training_input.getNoOfDimensions() - 1]);
 }
 
 void CategoricalCrossEntropy::backward() {
@@ -77,10 +77,9 @@ void CategoricalCrossEntropy::backward() {
 
     Graph *g = GraphManager::instance().getCurrentGraph();
     if (g)
-      this->grad_training_inputs =
-          tf::tensor(this->training_input_aliases[0].dt_type,
-                     g->getGradientTensor(
-                         this->training_input_aliases[0].getPtr()));
+      this->grad_training_inputs = tf::tensor(
+          this->training_input_aliases[0].dt_type,
+          g->getGradientTensor(this->training_input_aliases[0].getPtr()));
   }
 }
 
@@ -102,7 +101,8 @@ CategoricalCrossEntropy::calculate(std::vector<tf::tensor> &predicted_output,
     tf::tensor temp_loss_tensor = tf::ops::scale(temp_diff, -1.0f, false);
 
     // Mean over batch
-    temp_loss_tensor = tf::ops::scale(temp_loss_tensor, 
+    temp_loss_tensor = tf::ops::scale(
+        temp_loss_tensor,
         1.0 / predicted_output[0]
                   .getDimensions()[predicted_output[0].getNoOfDimensions() - 1],
         false);

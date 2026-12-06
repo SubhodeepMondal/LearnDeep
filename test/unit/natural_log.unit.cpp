@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -56,9 +56,8 @@ TEST_F(MathTest, Logarithm_AutoGrad_Test_1) {
   A.tf_create(tf_float64, 83, 56);
   d_B.tf_create(tf_float64, 83, 56);
 
-  A.tensor_of(
-      load_bin("test/data/MatrixLog_Autograd_Test_1_A.bin", tensor_size)
-          .data());
+  A.tensor_of(load_bin("test/data/MatrixLog_Autograd_Test_1_A.bin", tensor_size)
+                  .data());
   d_B.tensor_of(1.0, 1.0);
 
   {
@@ -77,9 +76,8 @@ TEST_F(MathTest, Logarithm_AutoGrad_Test_1) {
 
     tf::tensor A_grad = ctx.get_gradient(A);
     expect_near_tensor(
-        A_grad,
-        load_bin("test/data/MatrixLog_Autograd_Test_1_A_grad.bin",
-                 tensor_size));
+        A_grad, load_bin("test/data/MatrixLog_Autograd_Test_1_A_grad.bin",
+                         tensor_size));
   }
 }
 

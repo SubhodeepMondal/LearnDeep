@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager Multiplication --------
@@ -15,8 +15,9 @@
 //   B.tensor_of(0.25, 0.75);
 
 //   for (auto _ : state) {
-//     C = tf::ops::mul(A, B);                   // Perform matrix Multiplication
-//     benchmark::DoNotOptimize(C); // Prevent compiler optimization
+//     C = tf::ops::mul(A, B);                   // Perform matrix
+//     Multiplication benchmark::DoNotOptimize(C); // Prevent compiler
+//     optimization
 //   }
 
 //   state.SetItemsProcessed(int64_t(state.iterations()) * N * N);

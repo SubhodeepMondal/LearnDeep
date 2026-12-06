@@ -4,8 +4,8 @@
 // input values so tests can assert exactly which source output was consumed,
 // how often a layer ran, and which tensors reached a layer during training.
 
+#include <api/ops_api.h>
 #include <api/tensor.h>
-#include <api/ops.h>
 #include <gtest/gtest.h>
 #include <layers/layer_registry.hpp>
 #include <layers/layers.hpp>
@@ -124,7 +124,8 @@ public:
   }
 
   const std::vector<tf::tensor *> &
-  forward(std::vector<const tf::tensor *> &input, unsigned batch_size) override {
+  forward(std::vector<const tf::tensor *> &input,
+          unsigned batch_size) override {
     (void)batch_size;
     this->recordTrainingInputs(input);
     ++forward_calls_;
@@ -139,8 +140,7 @@ public:
       return training_output_ptrs_;
 
     for (unsigned i = 0; i < output_count_; ++i) {
-      tf::tensor &source =
-          this->training_input_aliases[source_input(i)];
+      tf::tensor &source = this->training_input_aliases[source_input(i)];
       training_outputs_.emplace_back(makeTrainingOutput(source, i));
       training_output_ptrs_.push_back(&training_outputs_.back());
     }
@@ -182,8 +182,8 @@ public:
     return this->training_output_ptrs_;
   }
 
-  std::vector<tf::tensor *>
-  getLayerParameter(std::string_view layer_parameter, bool) override {
+  std::vector<tf::tensor *> getLayerParameter(std::string_view layer_parameter,
+                                              bool) override {
     if (layer_parameter == "calculate_calls")
       return {&this->calculate_calls_tensor_};
     if (layer_parameter == "forward_calls")
@@ -209,23 +209,23 @@ public:
   void resetGradientRecording() override {}
 };
 
-REGISTER_LAYER(
-    "kan34_probe_multi_output",
-    [](const LayerConfig &config) -> std::unique_ptr<Layer> {
-      unsigned outputs = 3;
-      if (const unsigned *configured = config.getAs<unsigned>("outputs"))
-        outputs = *configured;
-      return std::make_unique<Kan34ProbeLayer>(1, outputs, false);
-    });
+REGISTER_LAYER("kan34_probe_multi_output",
+               [](const LayerConfig &config) -> std::unique_ptr<Layer> {
+                 unsigned outputs = 3;
+                 if (const unsigned *configured =
+                         config.getAs<unsigned>("outputs"))
+                   outputs = *configured;
+                 return std::make_unique<Kan34ProbeLayer>(1, outputs, false);
+               });
 
-REGISTER_LAYER(
-    "kan34_probe_dual_input",
-    [](const LayerConfig &config) -> std::unique_ptr<Layer> {
-      unsigned outputs = 2;
-      if (const unsigned *configured = config.getAs<unsigned>("outputs"))
-        outputs = *configured;
-      return std::make_unique<Kan34ProbeLayer>(2, outputs, true);
-    });
+REGISTER_LAYER("kan34_probe_dual_input",
+               [](const LayerConfig &config) -> std::unique_ptr<Layer> {
+                 unsigned outputs = 2;
+                 if (const unsigned *configured =
+                         config.getAs<unsigned>("outputs"))
+                   outputs = *configured;
+                 return std::make_unique<Kan34ProbeLayer>(2, outputs, true);
+               });
 
 tf::tensor vector(double a, double b) {
   tf::tensor result;

@@ -1,7 +1,7 @@
 #include "optimizers.hpp"
 
+#include <api/ops_api.h>
 #include <core/graph/graph_manager.hpp>
-#include <api/ops.h>
 
 #include "optimizer_registry.hpp"
 
@@ -72,8 +72,7 @@ REGISTER_INTERNAL_OPTIMIZER(
       return std::make_unique<SGD>(config);
     },
     [](const OptimizerRegistry::OptimizerHandle &optimizer,
-       const std::string &parameter,
-       const tf::OptimizerParameterValue &value) {
+       const std::string &parameter, const tf::OptimizerParameterValue &value) {
       auto *sgd = dynamic_cast<SGD *>(optimizer.get());
       const double *learning_rate = std::get_if<double>(&value);
       if (!sgd || !learning_rate ||

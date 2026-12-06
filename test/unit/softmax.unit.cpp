@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -343,12 +343,12 @@ TEST_F(MathTest, Softmax_AutoGrad_Test_2) {
   d_E.tf_create(tf_float64, 72, 17);
   d_F.tf_create(tf_float64, 13, 17);
 
-  A.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_A.bin", a_size)
-                  .data());
-  C.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_C.bin", c_size)
-                  .data());
-  D.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_D.bin", a_size)
-                  .data());
+  A.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_A.bin", a_size).data());
+  C.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_C.bin", c_size).data());
+  D.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_D.bin", a_size).data());
   d_E.tensor_of(1.0, 1.0);
   d_F.tensor_of(1.0, 1.0);
 

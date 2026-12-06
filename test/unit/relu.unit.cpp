@@ -1,5 +1,5 @@
 #include <LearnDeep/api/tensor.h>
-#include <api/ops.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -163,32 +163,23 @@ TEST_F(FrameworkTest, ReluLayer_Test_1) {
 
   /* --- call back setting --- */
   tf::callback::trace call_back;
-  call_back.record_parameter_on_batch_begin(
-      dense_1, "training_input", false);
+  call_back.record_parameter_on_batch_begin(dense_1, "training_input", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "training_weight", false);
+  call_back.record_parameter_on_batch_end(dense_1, "training_weight", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "training_bias", false);
+  call_back.record_parameter_on_batch_end(dense_1, "training_bias", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "training_output", false);
+  call_back.record_parameter_on_batch_end(dense_1, "training_output", false);
 
-  call_back.record_parameter_on_batch_end(
-      relu_layer, "training_output", false);
+  call_back.record_parameter_on_batch_end(relu_layer, "training_output", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "grad_weight", false);
+  call_back.record_parameter_on_batch_end(dense_1, "grad_weight", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "grad_bias", false);
+  call_back.record_parameter_on_batch_end(dense_1, "grad_bias", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "updated_weight", false);
+  call_back.record_parameter_on_batch_end(dense_1, "updated_weight", false);
 
-  call_back.record_parameter_on_batch_end(
-      dense_1, "updated_bias", false);
+  call_back.record_parameter_on_batch_end(dense_1, "updated_bias", false);
   /* --- call back setting end --- */
 
   /* --- model creation --- */
@@ -212,23 +203,23 @@ TEST_F(FrameworkTest, ReluLayer_Test_1) {
               batch_size);
 
   /* --- Intercepting training parameters --- */
-  auto dense_outputs = call_back.get_parameter_on_batch_end(
-      dense_1, "training_output");
+  auto dense_outputs =
+      call_back.get_parameter_on_batch_end(dense_1, "training_output");
 
-  auto relu_outputs = call_back.get_parameter_on_batch_end(
-      relu_layer, "training_output");
+  auto relu_outputs =
+      call_back.get_parameter_on_batch_end(relu_layer, "training_output");
 
-  auto train_dense_1_grad_weights = call_back.get_parameter_on_batch_end(
-      dense_1, "grad_weight");
+  auto train_dense_1_grad_weights =
+      call_back.get_parameter_on_batch_end(dense_1, "grad_weight");
 
-  auto train_dense_1_grad_bias = call_back.get_parameter_on_batch_end(
-      dense_1, "grad_bias");
+  auto train_dense_1_grad_bias =
+      call_back.get_parameter_on_batch_end(dense_1, "grad_bias");
 
-  auto train_dense_1_updated_weights = call_back.get_parameter_on_batch_end(
-      dense_1, "updated_weight");
+  auto train_dense_1_updated_weights =
+      call_back.get_parameter_on_batch_end(dense_1, "updated_weight");
 
-  auto train_dense_1_updated_bias = call_back.get_parameter_on_batch_end(
-      dense_1, "updated_bias");
+  auto train_dense_1_updated_bias =
+      call_back.get_parameter_on_batch_end(dense_1, "updated_bias");
 
   auto training_losses = call_back.get_tensor_loss_on_batch_end(
       loss_sgd, tf::loss::parameter::squared_error_predicted_output);
@@ -242,8 +233,7 @@ TEST_F(FrameworkTest, ReluLayer_Test_1) {
   auto expected_relu_output =
       load_bin("test/data/ReluDense_Test_5_relu_output_data.bin",
                no_of_dense_neuron * batch_size);
-  auto expected_loss =
-      load_bin("test/data/ReluDense_Test_5_loss_data.bin", 1);
+  auto expected_loss = load_bin("test/data/ReluDense_Test_5_loss_data.bin", 1);
   auto expected_grad_relu_output =
       load_bin("test/data/ReluDense_Test_5_grad_relu_output_data.bin",
                no_of_dense_neuron * batch_size);

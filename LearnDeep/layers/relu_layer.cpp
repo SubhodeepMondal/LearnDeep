@@ -3,10 +3,10 @@
 #include "layer_enum.hpp"
 #include "layer_registry.hpp"
 #include "layers.hpp"
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 #include <optimizers/optimizers.hpp>
-#include <api/ops.h>
 
 // Third party
 #include <absl/log/log.h>
@@ -123,7 +123,8 @@ Relu::getLayerParameter(std::string_view layer_parameter, bool print_flag) {
   } else if (layer_parameter == training_input) {
     LOG(INFO) << "Layer: Relu, training input:\n";
     for (const tf::tensor *training_input : this->getTrainingInputAliases())
-      layer_parameter_tensor.push_back(const_cast<tf::tensor *>(training_input));
+      layer_parameter_tensor.push_back(
+          const_cast<tf::tensor *>(training_input));
   } else if (layer_parameter == training_output) {
     LOG(INFO) << "Layer: Relu, training output:\n";
     for (tf::tensor *training_output_tensor : this->training_outputs)
