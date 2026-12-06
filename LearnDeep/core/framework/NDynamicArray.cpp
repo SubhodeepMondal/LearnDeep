@@ -4,7 +4,7 @@
 // Library Headers
 #include "NDynamicArray.h"
 
-template <typename T> ndarray<T>::ndarray() {
+template <typename T> Tensor<T>::Tensor() {
   dim_iterator = 0;
   nDim = 0;
   dimension = nullptr;
@@ -12,27 +12,27 @@ template <typename T> ndarray<T>::ndarray() {
   data = nullptr;
 }
 
-template <typename T> ndarray<T>::ndarray(const ndarray<T> &ndarray) {
+template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
   if (isinitialized)
     destroy();
   isinitialized = true;
   isDiminitialized = true;
-  this->nDim = ndarray.getNoOfDimensions();
+  this->nDim = other.getNoOfDimensions();
 
   dimension = new unsigned[nDim];
   arr_dim = new unsigned[nDim];
 
-  std::memcpy(dimension, ndarray.getDimensions(), nDim * sizeof(unsigned));
+  std::memcpy(dimension, other.getDimensions(), nDim * sizeof(unsigned));
   std::memset(arr_dim, 0, nDim * sizeof(unsigned));
 
-  nElem = ndarray.getNoOfElem();
+  nElem = other.getNoOfElem();
   data = new T[nElem];
-  if (ndarray.isinitialized)
-    this->initData(ndarray.getData());
+  if (other.isinitialized)
+    this->initData(other.getData());
 }
 
 template <typename T>
-ndarray<T>::ndarray(unsigned n, const unsigned *arr, DataType d_type) {
+Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type) {
 
   this->nDim = n;
   this->nElem = 1;
@@ -52,7 +52,7 @@ ndarray<T>::ndarray(unsigned n, const unsigned *arr, DataType d_type) {
 }
 
 template <typename T>
-ndarray<T>::ndarray(unsigned n, const unsigned *arr, DataType d_type,
+Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type,
                     bool is_grad_required) {
 
   this->nDim = n;
@@ -75,63 +75,63 @@ ndarray<T>::ndarray(unsigned n, const unsigned *arr, DataType d_type,
 }
 
 template <typename T>
-ndarray<T> &ndarray<T>::operator=(const ndarray<T> &ndarray) {
-  if (this == &ndarray)
+Tensor<T> &Tensor<T>::operator=(const Tensor<T> &other) {
+  if (this == &other)
     return *this;
   if (this->isinitialized)
     destroy();
   isinitialized = true;
   isDiminitialized = true;
 
-  this->nDim = ndarray.nDim;
+  this->nDim = other.nDim;
   dimension = new unsigned[nDim];
   arr_dim = new unsigned[nDim];
 
-  std::memcpy(dimension, ndarray.getDimensions(), nDim * sizeof(unsigned));
+  std::memcpy(dimension, other.getDimensions(), nDim * sizeof(unsigned));
   std::memset(arr_dim, 0, nDim * sizeof(unsigned));
-  nElem = ndarray.nElem;
+  nElem = other.nElem;
 
   data = new T[nElem];
-  if (ndarray.isinitialized)
-    this->initData(ndarray.getData());
+  if (other.isinitialized)
+    this->initData(other.getData());
   return *this;
 }
 
-template <typename T> ndarray<T>::ndarray(ndarray<T> &&ndarray) noexcept {
-  nDim = ndarray.nDim;
-  nElem = ndarray.nElem;
-  dimension = ndarray.dimension;
-  arr_dim = ndarray.arr_dim;
-  dim_iterator = ndarray.dim_iterator;
-  isDiminitialized = ndarray.isDiminitialized;
-  isinitialized = ndarray.isinitialized;
-  data = ndarray.data;
-  ndarray.dimension = nullptr;
-  ndarray.arr_dim = nullptr;
-  ndarray.data = nullptr;
+template <typename T> Tensor<T>::Tensor(Tensor<T> &&other) noexcept {
+  nDim = other.nDim;
+  nElem = other.nElem;
+  dimension = other.dimension;
+  arr_dim = other.arr_dim;
+  dim_iterator = other.dim_iterator;
+  isDiminitialized = other.isDiminitialized;
+  isinitialized = other.isinitialized;
+  data = other.data;
+  other.dimension = nullptr;
+  other.arr_dim = nullptr;
+  other.data = nullptr;
 }
 
 template <typename T>
-ndarray<T> &ndarray<T>::operator=(ndarray<T> &&ndarray) noexcept {
-  if (this != &ndarray) {
+Tensor<T> &Tensor<T>::operator=(Tensor<T> &&other) noexcept {
+  if (this != &other) {
     if (isinitialized)
       destroy();
-    nDim = ndarray.nDim;
-    nElem = ndarray.nElem;
-    dimension = ndarray.dimension;
-    arr_dim = ndarray.arr_dim;
-    dim_iterator = ndarray.dim_iterator;
-    isDiminitialized = ndarray.isDiminitialized;
-    isinitialized = ndarray.isinitialized;
-    data = ndarray.data;
-    ndarray.dimension = nullptr;
-    ndarray.arr_dim = nullptr;
-    ndarray.data = nullptr;
+    nDim = other.nDim;
+    nElem = other.nElem;
+    dimension = other.dimension;
+    arr_dim = other.arr_dim;
+    dim_iterator = other.dim_iterator;
+    isDiminitialized = other.isDiminitialized;
+    isinitialized = other.isinitialized;
+    data = other.data;
+    other.dimension = nullptr;
+    other.arr_dim = nullptr;
+    other.data = nullptr;
   }
   return *this;
 }
 
-template <typename T> ndarray<T>::~ndarray() {
+template <typename T> Tensor<T>::~Tensor() {
   // std::cout << "Destructor called for object: " << "\n";
   LOG(INFO) << "Destructor called for object: " << "\n";
   if (data) {
@@ -148,30 +148,30 @@ template <typename T> ndarray<T>::~ndarray() {
   }
 }
 
-template <typename T> T *ndarray<T>::getData() const { return data; }
+template <typename T> T *Tensor<T>::getData() const { return data; }
 
-template <typename T> DataType ndarray<T>::getDataType() { return tensor_type; }
+template <typename T> DataType Tensor<T>::getDataType() { return tensor_type; }
 
-template <typename T> const unsigned *ndarray<T>::getDimensions() const {
+template <typename T> const unsigned *Tensor<T>::getDimensions() const {
   return dimension;
 }
 
-template <typename T> unsigned ndarray<T>::getNoOfDimensions() const {
+template <typename T> unsigned Tensor<T>::getNoOfDimensions() const {
   return nDim;
 }
 
-template <typename T> const unsigned ndarray<T>::getNoOfElem() const {
+template <typename T> const unsigned Tensor<T>::getNoOfElem() const {
   return nElem;
 }
 
-template <typename T> void ndarray<T>::printDimensions() const {
+template <typename T> void Tensor<T>::printDimensions() const {
   std::cout << "[ ";
   for (int i = nDim - 1; i >= 0; i--)
     std::cout << dimension[i] << ", ";
   std::cout << "]";
 }
 
-template <typename T> void ndarray<T>::printData() {
+template <typename T> void Tensor<T>::printData() {
   int Elem;
 
   int *dim;
@@ -216,14 +216,14 @@ template <typename T> void ndarray<T>::printData() {
   delete[] dim;
 }
 
-template <typename T> void ndarray<T>::printLinearData() {
+template <typename T> void Tensor<T>::printLinearData() {
   for (int i = 0; i < nElem; i++) {
     std::cout << data[i] << ", ";
   }
   std::cout << std::endl;
 }
 
-template <typename T> void ndarray<T>::initData(T data) {
+template <typename T> void Tensor<T>::initData(T data) {
   T *item = new T[nElem];
   for (int i = 0; i < nElem; i++)
     item[i] = data;
@@ -232,7 +232,7 @@ template <typename T> void ndarray<T>::initData(T data) {
     this->data[i] = data;
 }
 
-template <typename T> void ndarray<T>::initData(T *data) {
+template <typename T> void Tensor<T>::initData(T *data) {
   if (data) {
     std::memcpy(this->data, data, nElem * sizeof(T));
   } else if (data == nullptr) {
@@ -245,7 +245,7 @@ template <typename T> void ndarray<T>::initData(T *data) {
   }
 };
 
-template <typename T> void ndarray<T>::initData(ndarray<T> incData) {
+template <typename T> void Tensor<T>::initData(Tensor<T> incData) {
 
   nDim = incData.getNoOfDimensions();
   nElem = 1;
@@ -263,7 +263,7 @@ template <typename T> void ndarray<T>::initData(ndarray<T> incData) {
 }
 
 template <typename T>
-void ndarray<T>::initPartialData(unsigned index, unsigned n, T *data_source) {
+void Tensor<T>::initPartialData(unsigned index, unsigned n, T *data_source) {
   if (data_source) {
     std::memcpy(this->data + index, data_source, n * sizeof(T));
   } else {
@@ -275,7 +275,7 @@ void ndarray<T>::initPartialData(unsigned index, unsigned n, T *data_source) {
 }
 
 template <typename T>
-void ndarray<T>::initRandData(double lower_limit, double upper_limit) {
+void Tensor<T>::initRandData(double lower_limit, double upper_limit) {
   std::default_random_engine generator;
   std::uniform_real_distribution<T> distribution((0 + lower_limit),
                                                  (1 * upper_limit));
@@ -285,22 +285,22 @@ void ndarray<T>::initRandData(double lower_limit, double upper_limit) {
   }
 }
 
-template <typename T> void ndarray<T>::initPreinitializedData(T *Data) {
+template <typename T> void Tensor<T>::initPreinitializedData(T *Data) {
   this->data = Data;
 }
 
-template <typename T> bool ndarray<T>::isGradRequired() {
+template <typename T> bool Tensor<T>::isGradRequired() {
   return this->is_grad_required;
 }
 
-template <typename T> void ndarray<T>::copyData(T *data) {
+template <typename T> void Tensor<T>::copyData(T *data) {
   for (int i = 0; i < nElem; i++)
     data[i] = this->data[i];
   std::cout << std::endl;
 }
 
 template <typename T>
-void ndarray<T>::resetDimensions(unsigned n, unsigned *arr) {
+void Tensor<T>::resetDimensions(unsigned n, unsigned *arr) {
 
   nDim = n;
   nElem = 1;
@@ -313,9 +313,9 @@ void ndarray<T>::resetDimensions(unsigned n, unsigned *arr) {
   data = new T[nElem];
 }
 
-template <typename T> DataType ndarray<T>::getType() { return tensor_type; }
+template <typename T> DataType Tensor<T>::getType() { return tensor_type; }
 
-template <typename T> void ndarray<T>::destroy() {
+template <typename T> void Tensor<T>::destroy() {
   if (data) {
     delete[] data;
     data = nullptr;
@@ -330,7 +330,7 @@ template <typename T> void ndarray<T>::destroy() {
   }
 }
 
-template <typename T> T ndarray<T>::operator()(unsigned n) {
+template <typename T> T Tensor<T>::operator()(unsigned n) {
   unsigned loc = n;
   if (dim_iterator == nDim - 1) {
     for (int i = 0; i < dim_iterator; i++) {
@@ -345,21 +345,21 @@ template <typename T> T ndarray<T>::operator()(unsigned n) {
   }
 }
 
-template <typename T> ndarray<T> &ndarray<T>::operator[](unsigned n) {
+template <typename T> Tensor<T> &Tensor<T>::operator[](unsigned n) {
   arr_dim[dim_iterator++] = n;
   return *this;
 }
 
-template <typename T> void ndarray<T>::setObjName(std::string str) {
+template <typename T> void Tensor<T>::setObjName(std::string str) {
   obj_name = str;
 }
 
-template <typename T> void ndarray<T>::printNoOfElements() {
+template <typename T> void Tensor<T>::printNoOfElements() {
   std::cout << nElem << "\n";
 }
 
 template <typename T>
-void ndarray<T>::reshape(unsigned n, const unsigned *arr) {
+void Tensor<T>::reshape(unsigned n, const unsigned *arr) {
   if (this->nDim < n) {
     this->nDim = n;
     delete[] this->dimension;
@@ -385,15 +385,15 @@ void ndarray<T>::reshape(unsigned n, const unsigned *arr) {
   }
 }
 
-// template class ndarray<std::bfloat16_t>;
-// template class ndarray<std::float16_t>;
-// template class ndarray<std::float32_t>;
-template class ndarray<std::float64_t>;
-// template class ndarray<int8_t>;
-// template class ndarray<int16_t>;
-// template class ndarray<int32_t>;
-// template class ndarray<int64_t>;
-// template class ndarray<uint8_t>;
-// template class ndarray<uint16_t>;
-// template class ndarray<uint32_t>;
-// template class ndarray<uint64_t>;
+// template class other<std::bfloat16_t>;
+// template class other<std::float16_t>;
+// template class Tensor<std::float32_t>;
+template class Tensor<std::float64_t>;
+// template class Tensor<int8_t>;
+// template class Tensor<int16_t>;
+// template class Tensor<int32_t>;
+// template class Tensor<int64_t>;
+// template class Tensor<uint8_t>;
+// template class Tensor<uint16_t>;
+// template class Tensor<uint32_t>;
+// template class Tensor<uint64_t>;
