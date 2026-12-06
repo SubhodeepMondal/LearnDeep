@@ -6,6 +6,8 @@ enable_language(CXX)
 add_library(tensor_api SHARED
     tensor.h
     tensor.cpp
+    ops.h
+    ops.cpp
     layer_api.h
     layer_api.cpp
     callback_api.hpp

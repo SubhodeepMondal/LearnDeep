@@ -621,5 +621,7 @@ typedef struct metric {
 // Public layer API declarations; tensor.h remains the single public include.
 #include <api/layer_api.h>
 #include <api/callback_api.hpp>
+// Ops API (included after tf::tensor is defined to avoid include cycles).
+#include <api/ops.h>
 
 #endif // TENSOR_MAIN_API

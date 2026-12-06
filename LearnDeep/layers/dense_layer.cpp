@@ -6,6 +6,7 @@
 #include <absl/log/log.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
+#include <api/ops.h>
 #include <optimizers/optimizers.hpp>
 #include <vector>
 
@@ -117,8 +118,10 @@ Dense::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
       this->training_bias.tf_create(arr, tf_float64);
       this->grad_bias.tf_create(arr, tf_float64);
 
-      this->training_matmul_result = training_inputs->matmul(training_weight);
-      this->training_output = training_matmul_result.add(training_bias);
+      this->training_matmul_result =
+          tf::ops::matmul(*training_inputs, training_weight);
+      this->training_output =
+          tf::ops::add(training_matmul_result, training_bias);
       this->training_outputs.push_back(&training_output);
 
     } else {
@@ -138,8 +141,8 @@ std::vector<tf::tensor> Dense::calculate(std::vector<tf::tensor> inputs) {
   initializeParameters();
   std::vector<tf::tensor> output;
   if (inputs.size() == 1) {
-    tf::tensor matmul_out = inputs[0].matmul(weight, false);
-    output.emplace_back(matmul_out.add(bias, false));
+    tf::tensor matmul_out = tf::ops::matmul(inputs[0], weight, false);
+    output.emplace_back(tf::ops::add(matmul_out, bias, false));
   }
   return output;
 }
