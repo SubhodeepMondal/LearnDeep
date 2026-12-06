@@ -1,5 +1,6 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 TEST_F(MathTest, MatrixReductionSum_Test_1) {
@@ -11,7 +12,7 @@ TEST_F(MathTest, MatrixReductionSum_Test_1) {
                   .data());
 
   // In numpy this concept reverses index stared from right to left
-  C = A.reducesum({1});
+  C = tf::ops::reducesum(A, {1});
 
   std::vector<std::float64_t> output =
       load_bin("test/data/MatrixReductionSum_Test_1_output.bin", 33);
@@ -34,7 +35,7 @@ TEST_F(MathTest, MatrixReductionSum_Test_2) {
   {
     tf::graph_context ctx;
 
-    C = A.reducesum({0, 2});
+    C = tf::ops::reducesum(A, {0, 2});
 
     ctx.run();
     std::vector<std::float64_t> output =
@@ -66,8 +67,8 @@ TEST_F(MathTest, MatrixReductionSum_Test_3) {
   {
     tf::graph_context ctx;
 
-    B = A.reducesum({0});
-    C = D.mul(B);
+    B = tf::ops::reducesum(A, {0});
+    C = tf::ops::mul(D, B);
 
     ctx.run();
 

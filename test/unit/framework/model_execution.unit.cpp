@@ -5,6 +5,7 @@
 // how often a layer ran, and which tensors reached a layer during training.
 
 #include <api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 #include <layers/layer_registry.hpp>
 #include <layers/layers.hpp>
@@ -54,7 +55,7 @@ class Kan34ProbeLayer : public Layer {
   // output reached the consumer.
   tf::tensor makeTrainingOutput(tf::tensor &source, unsigned output_index) {
     if (output_count_ <= 1)
-      return source.scale(factor(output_index));
+      return tf::ops::scale(source, factor(output_index));
 
     const unsigned columns = source_input(output_index) == 1 ? 2u : 3u;
     tf::tensor result;
@@ -116,7 +117,7 @@ public:
 
     for (unsigned i = 0; i < output_count_; ++i) {
       tf::tensor &source = input_tensors[source_input(i)];
-      outputs_.emplace_back(source.scale(factor(i), false));
+      outputs_.emplace_back(tf::ops::scale(source, factor(i), false));
       output_ptrs_.push_back(&outputs_.back());
     }
     return output_ptrs_;
@@ -158,7 +159,7 @@ public:
 
     for (unsigned i = 0; i < output_count_; ++i)
       result.emplace_back(
-          inputs[source_input(i)].scale(factor(i), false));
+          tf::ops::scale(inputs[source_input(i)], factor(i), false));
     return result;
   }
 

@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -10,7 +11,7 @@ TEST_F(MathTest, MatrixMean_Test_1) {
   A.tensor_of(
       load_bin("test/data/MatrixMean_Test_1_input.bin", 11 * 67).data());
 
-  C = A.mean(1);
+  C = tf::ops::mean(A, 1);
 
   std::vector<std::float64_t> output =
       load_bin("test/data/MatrixMean_Test_1_output.bin", 11);
@@ -30,7 +31,7 @@ TEST_F(MathTest, MatrixMean_Test_2) {
   {
     tf::graph_context ctx;
 
-    C = A.mean(1);
+    C = tf::ops::mean(A, 1);
     ctx.run();
 
     std::vector<std::float64_t> output =
@@ -61,8 +62,8 @@ TEST_F(MathTest, MatrixMean_Test_3) {
   {
     tf::graph_context ctx;
 
-    B = A.mean(1);
-    D = B.mul(C);
+    B = tf::ops::mean(A, 1);
+    D = tf::ops::mul(B, C);
 
     ctx.run();
 

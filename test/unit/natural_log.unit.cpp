@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -21,7 +22,7 @@ TEST_F(MathTest, Logarithm_Test_1) {
   A.tensor_of(load_bin("test/data/MatrixLog_Test_1_input.bin", 67 * 18).data());
   auto c = load_bin("test/data/MatrixLog_Test_1_output.bin", 67 * 18);
 
-  C = A.log();
+  C = tf::ops::log(A);
   for (int i = 0; i < 18 * 67; i++) {
     EXPECT_NEAR(C.getData()[i], c[i], 1e-6) << "at: " << i;
   }
@@ -38,7 +39,7 @@ TEST_F(MathTest, Logarithm_Test_2) {
       load_bin("test/data/MatrixLog_Test_2_output.bin", 9 * 8 * 10 * 21 * 13);
   {
     tf::graph_context ctx;
-    C = A.log();
+    C = tf::ops::log(A);
 
     ctx.run();
 
@@ -63,7 +64,7 @@ TEST_F(MathTest, Logarithm_AutoGrad_Test_1) {
   {
     tf::graph_context ctx;
 
-    B = A.log();
+    B = tf::ops::log(A);
     ctx.inject_gradient(B, d_B);
 
     ctx.run();
@@ -106,9 +107,9 @@ TEST_F(MathTest, Logarithm_AutoGrad_Test_2) {
   {
     tf::graph_context ctx;
 
-    B = A.log();
-    C = B.matmul(D);
-    F = B.mul(E);
+    B = tf::ops::log(A);
+    C = tf::ops::matmul(B, D);
+    F = tf::ops::mul(B, E);
     ctx.inject_gradient(C, d_C);
     ctx.inject_gradient(F, d_F);
 

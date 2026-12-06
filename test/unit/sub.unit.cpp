@@ -1,5 +1,6 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 #include "sub.data.hpp"
@@ -13,7 +14,7 @@ TEST_F(MathTest, MatrixSubtraction_Eager_Test_1) {
   A.tensor_of(a_17_15_matrixsubtraction_eager_test_1);
   B.tensor_of(b_17_15_matrixsubtraction_eager_test_1);
 
-  C = A.sub(B);
+  C = tf::ops::sub(A, B);
 
   for (unsigned j = 0; j < 15; j++)
     for (int i = 0; i < 17; i++) {
@@ -33,7 +34,7 @@ TEST_F(MathTest, MatrixSubtraction_Eager_Test_2) {
   A.tensor_of(a_13_7_5_3_matrixsubtraction_eager_test_2);
   B.tensor_of(b_13_7_5_3_matrixsubtraction_eager_test_2);
 
-  C = A.sub(B);
+  C = tf::ops::sub(A, B);
 
   for (unsigned k = 0; k < 15; k++)
     for (unsigned j = 0; j < 7; j++)
@@ -54,7 +55,7 @@ TEST_F(MathTest, MatrixSubtraction_Eager_Test_3) {
   A.tensor_of(a_16_7_6_matrixsubtraction_eager_test_3);
   B.tensor_of(b_16_1_6_matrixsubtraction_eager_test_3);
 
-  C = A.sub(B);
+  C = tf::ops::sub(A, B);
 
   for (unsigned k = 0; k < 6; k++)
     for (unsigned j = 0; j < 7; j++)
@@ -77,7 +78,7 @@ TEST_F(MathTest, MatrixSubtraction_Graph_Test_4) {
   {
     tf::graph_context ctx;
 
-    C = A.sub(B);
+    C = tf::ops::sub(A, B);
 
     ctx.run();
 
@@ -102,7 +103,7 @@ TEST_F(MathTest, MatrixSubtraction_Graph_Test_5) {
   {
     tf::graph_context ctx;
 
-    C = A.sub(B);
+    C = tf::ops::sub(A, B);
 
     ctx.run();
 
@@ -128,7 +129,7 @@ TEST_F(MathTest, MatrixSubtraction_GraphGradient_Test_6) {
   {
     tf::graph_context ctx;
 
-    C = A.sub(B);
+    C = tf::ops::sub(A, B);
 
     ctx.run();
 
@@ -171,9 +172,9 @@ TEST_F(MathTest, MatrixSubtraction_GraphGradient_Test_7) {
   {
     tf::graph_context ctx;
 
-    C = A.sub(B);
-    D = F.mul(C);
-    G = C.matmul(E);
+    C = tf::ops::sub(A, B);
+    D = tf::ops::mul(F, C);
+    G = tf::ops::matmul(C, E);
 
     ctx.run();
 

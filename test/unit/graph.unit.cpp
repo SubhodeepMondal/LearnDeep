@@ -1,5 +1,6 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 TEST_F(MathTest, GraphCreation_test) {
@@ -24,7 +25,7 @@ TEST_F(MathTest, GraphCreation_test) {
   {
     tf::graph_context ctx;
 
-    C = A.add(B);
+    C = tf::ops::add(A, B);
 
     ctx.run();
   }

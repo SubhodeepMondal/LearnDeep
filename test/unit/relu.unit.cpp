@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -11,7 +12,7 @@ TEST_F(MathTest, Relu_Test_1) {
   A.tensor_of(
       load_bin("test/data/Relu_Test_1_input_sample.bin", 63 * 32).data());
 
-  C = A.relu();
+  C = tf::ops::relu(A);
 
   auto output = load_bin("test/data/Relu_Test_1_output_sample.bin", 63 * 32);
   for (int i = 0; i < 63 * 32; i++) {
@@ -31,7 +32,7 @@ TEST_F(MathTest, Relu_Test_2) {
   {
     tf::graph_context ctx;
 
-    C = A.relu();
+    C = tf::ops::relu(A);
 
     ctx.run();
 
@@ -71,10 +72,10 @@ TEST_F(MathTest, Relu_Test_3) {
   {
     tf::graph_context ctx;
 
-    C = A.sub(B);
-    E = C.relu();
-    F = E.matmul(D);
-    G = E.pow(3);
+    C = tf::ops::sub(A, B);
+    E = tf::ops::relu(C);
+    F = tf::ops::matmul(E, D);
+    G = tf::ops::pow(E, 3);
 
     ctx.run();
 

@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager sqrtition --------
@@ -12,7 +13,7 @@ static void mat_sqrt_eager_tensor(benchmark::State &state) {
   A.tensor_of(-0.5, 0.85);
 
   for (auto _ : state) {
-    C = A.sqrt();                // Perform matrix sqrtition
+    C = tf::ops::sqrt(A);                // Perform matrix sqrtition
     benchmark::DoNotOptimize(C); // Prevent compiler optimization
   }
 
@@ -38,7 +39,7 @@ static void mat_sqrt_graph_tensor(benchmark::State &state) {
   A.tensor_of(-0.5, 0.85);
   {
     tf::graph_context ctx;
-    C = A.sqrt();
+    C = tf::ops::sqrt(A);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix sqrtition
