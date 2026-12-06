@@ -5,6 +5,7 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
 #include <core/framework/MathLibrary.h>
@@ -178,6 +179,7 @@ void Opssub::compute() {
 }
 
 void Opssub::initializeinputs(Tensor<std::float64_t> **inputs) {
+  validate_elementwise_operands(inputs);
   this->inputs.push_back(inputs[0]);
   this->inputs.push_back(inputs[1]);
 }

@@ -1,6 +1,8 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 TEST_F(MathTest, MatrixReductionSum_Test_1) {
 
@@ -11,7 +13,7 @@ TEST_F(MathTest, MatrixReductionSum_Test_1) {
                   .data());
 
   // In numpy this concept reverses index stared from right to left
-  C = A.reducesum({1});
+  C = tf::ops::reducesum(A, {1});
 
   std::vector<std::float64_t> output =
       load_bin("test/data/MatrixReductionSum_Test_1_output.bin", 33);
@@ -34,7 +36,7 @@ TEST_F(MathTest, MatrixReductionSum_Test_2) {
   {
     tf::graph_context ctx;
 
-    C = A.reducesum({0, 2});
+    C = tf::ops::reducesum(A, {0, 2});
 
     ctx.run();
     std::vector<std::float64_t> output =
@@ -66,8 +68,8 @@ TEST_F(MathTest, MatrixReductionSum_Test_3) {
   {
     tf::graph_context ctx;
 
-    B = A.reducesum({0});
-    C = D.mul(B);
+    B = tf::ops::reducesum(A, {0});
+    C = tf::ops::mul(D, B);
 
     ctx.run();
 
@@ -80,4 +82,26 @@ TEST_F(MathTest, MatrixReductionSum_Test_3) {
 
     tf::tensor A_grad = ctx.get_gradient(A);
   }
+}
+
+TEST_F(MathTest, ReductionSumRejectsDuplicateAxes) {
+  tf::tensor input;
+  input.tf_create(tf_float64, 2, 3, 4);
+
+  EXPECT_THROW(tf::ops::reducesum(input, {1, 1}), std::invalid_argument);
+}
+
+TEST_F(MathTest, ReductionSumKeepDimsPreservesReducedAxes) {
+  std::float64_t values[] = {1, 2, 3, 4, 5, 6};
+  tf::tensor input;
+  input.tf_create(tf_float64, 2, 3);
+  input.tensor_of(values);
+
+  const tf::tensor result = tf::ops::reducesum(input, {1}, true, false);
+
+  ASSERT_EQ(result.getNoOfDimensions(), 2);
+  EXPECT_EQ(result.getDimensions()[0], 2);
+  EXPECT_EQ(result.getDimensions()[1], 1);
+  EXPECT_DOUBLE_EQ(result.getData()[0], 9.0);
+  EXPECT_DOUBLE_EQ(result.getData()[1], 12.0);
 }

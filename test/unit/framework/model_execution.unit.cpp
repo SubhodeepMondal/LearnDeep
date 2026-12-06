@@ -4,6 +4,7 @@
 // input values so tests can assert exactly which source output was consumed,
 // how often a layer ran, and which tensors reached a layer during training.
 
+#include <api/ops_api.h>
 #include <api/tensor.h>
 #include <gtest/gtest.h>
 #include <layers/layer_registry.hpp>
@@ -54,7 +55,7 @@ class Kan34ProbeLayer : public Layer {
   // output reached the consumer.
   tf::tensor makeTrainingOutput(tf::tensor &source, unsigned output_index) {
     if (output_count_ <= 1)
-      return source.scale(factor(output_index));
+      return tf::ops::scale(source, factor(output_index));
 
     const unsigned columns = source_input(output_index) == 1 ? 2u : 3u;
     tf::tensor result;
@@ -116,14 +117,15 @@ public:
 
     for (unsigned i = 0; i < output_count_; ++i) {
       tf::tensor &source = input_tensors[source_input(i)];
-      outputs_.emplace_back(source.scale(factor(i), false));
+      outputs_.emplace_back(tf::ops::scale(source, factor(i), false));
       output_ptrs_.push_back(&outputs_.back());
     }
     return output_ptrs_;
   }
 
   const std::vector<tf::tensor *> &
-  forward(std::vector<const tf::tensor *> &input, unsigned batch_size) override {
+  forward(std::vector<const tf::tensor *> &input,
+          unsigned batch_size) override {
     (void)batch_size;
     this->recordTrainingInputs(input);
     ++forward_calls_;
@@ -138,8 +140,7 @@ public:
       return training_output_ptrs_;
 
     for (unsigned i = 0; i < output_count_; ++i) {
-      tf::tensor &source =
-          this->training_input_aliases[source_input(i)];
+      tf::tensor &source = this->training_input_aliases[source_input(i)];
       training_outputs_.emplace_back(makeTrainingOutput(source, i));
       training_output_ptrs_.push_back(&training_outputs_.back());
     }
@@ -158,7 +159,7 @@ public:
 
     for (unsigned i = 0; i < output_count_; ++i)
       result.emplace_back(
-          inputs[source_input(i)].scale(factor(i), false));
+          tf::ops::scale(inputs[source_input(i)], factor(i), false));
     return result;
   }
 
@@ -181,8 +182,8 @@ public:
     return this->training_output_ptrs_;
   }
 
-  std::vector<tf::tensor *>
-  getLayerParameter(std::string_view layer_parameter, bool) override {
+  std::vector<tf::tensor *> getLayerParameter(std::string_view layer_parameter,
+                                              bool) override {
     if (layer_parameter == "calculate_calls")
       return {&this->calculate_calls_tensor_};
     if (layer_parameter == "forward_calls")
@@ -208,23 +209,23 @@ public:
   void resetGradientRecording() override {}
 };
 
-REGISTER_LAYER(
-    "kan34_probe_multi_output",
-    [](const LayerConfig &config) -> std::unique_ptr<Layer> {
-      unsigned outputs = 3;
-      if (const unsigned *configured = config.getAs<unsigned>("outputs"))
-        outputs = *configured;
-      return std::make_unique<Kan34ProbeLayer>(1, outputs, false);
-    });
+REGISTER_LAYER("kan34_probe_multi_output",
+               [](const LayerConfig &config) -> std::unique_ptr<Layer> {
+                 unsigned outputs = 3;
+                 if (const unsigned *configured =
+                         config.getAs<unsigned>("outputs"))
+                   outputs = *configured;
+                 return std::make_unique<Kan34ProbeLayer>(1, outputs, false);
+               });
 
-REGISTER_LAYER(
-    "kan34_probe_dual_input",
-    [](const LayerConfig &config) -> std::unique_ptr<Layer> {
-      unsigned outputs = 2;
-      if (const unsigned *configured = config.getAs<unsigned>("outputs"))
-        outputs = *configured;
-      return std::make_unique<Kan34ProbeLayer>(2, outputs, true);
-    });
+REGISTER_LAYER("kan34_probe_dual_input",
+               [](const LayerConfig &config) -> std::unique_ptr<Layer> {
+                 unsigned outputs = 2;
+                 if (const unsigned *configured =
+                         config.getAs<unsigned>("outputs"))
+                   outputs = *configured;
+                 return std::make_unique<Kan34ProbeLayer>(2, outputs, true);
+               });
 
 tf::tensor vector(double a, double b) {
   tf::tensor result;

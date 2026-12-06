@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -22,7 +23,7 @@ TEST_F(MathTest, Softmax_Test_1_Eager_2D_Axis0) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_1_input.bin", tensor_size).data());
 
-  C = A.softmax(1);
+  C = tf::ops::softmax(A, 1);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_1_output.bin", tensor_size);
@@ -40,7 +41,7 @@ TEST_F(MathTest, Softmax_Test_1_Graph_2D_Axis0) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(1);
+    C = tf::ops::softmax(A, 1);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -57,7 +58,7 @@ TEST_F(MathTest, Softmax_Test_2_Eager_3D_Axis1) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_2_input.bin", tensor_size).data());
 
-  C = A.softmax(1);
+  C = tf::ops::softmax(A, 1);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_2_output.bin", tensor_size);
@@ -75,7 +76,7 @@ TEST_F(MathTest, Softmax_Test_2_Graph_3D_Axis1) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(1);
+    C = tf::ops::softmax(A, 1);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -92,7 +93,7 @@ TEST_F(MathTest, Softmax_Test_3_Eager_5D_Axis4) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_3_input.bin", tensor_size).data());
 
-  C = A.softmax(0);
+  C = tf::ops::softmax(A, 0);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_3_output.bin", tensor_size);
@@ -110,7 +111,7 @@ TEST_F(MathTest, Softmax_Test_3_Graph_5D_Axis4) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -127,7 +128,7 @@ TEST_F(MathTest, Softmax_Test_4_Eager_1D_Axis0_Size8000) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_4_input.bin", tensor_size).data());
 
-  C = A.softmax(0);
+  C = tf::ops::softmax(A, 0);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_4_output.bin", tensor_size);
@@ -145,7 +146,7 @@ TEST_F(MathTest, Softmax_Test_5_Graph_1D_Axis0_Size16000) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -162,7 +163,7 @@ TEST_F(MathTest, Softmax_Test_6_Eager_2D_Axis0_Size8000x2) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_6_input.bin", tensor_size).data());
 
-  C = A.softmax(1);
+  C = tf::ops::softmax(A, 1);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_6_output.bin", tensor_size);
@@ -180,7 +181,7 @@ TEST_F(MathTest, Softmax_Test_7_Graph_2D_Axis1_Size2x8000) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -197,7 +198,7 @@ TEST_F(MathTest, Softmax_Test_8_Eager_1D_Axis0_Size13) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_8_input.bin", tensor_size).data());
 
-  C = A.softmax(0);
+  C = tf::ops::softmax(A, 0);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_8_output.bin", tensor_size);
@@ -215,7 +216,7 @@ TEST_F(MathTest, Softmax_Test_9_Graph_1D_Axis0_Size180) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -232,7 +233,7 @@ TEST_F(MathTest, Softmax_Test_10_Eager_2D_Axis0_Size13x43) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_10_input.bin", tensor_size).data());
 
-  C = A.softmax(1);
+  C = tf::ops::softmax(A, 1);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_10_output.bin", tensor_size);
@@ -250,7 +251,7 @@ TEST_F(MathTest, Softmax_Test_11_Graph_2D_Axis1_Size43x13) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -267,7 +268,7 @@ TEST_F(MathTest, Softmax_Test_12_Eager_3D_Axis1_Size13x180x43) {
   A.tensor_of(
       load_bin("test/data/Softmax_Test_12_input.bin", tensor_size).data());
 
-  C = A.softmax(1);
+  C = tf::ops::softmax(A, 1);
 
   const std::vector<std::float64_t> output =
       load_bin("test/data/Softmax_Test_12_output.bin", tensor_size);
@@ -285,7 +286,7 @@ TEST_F(MathTest, Softmax_Test_13_Graph_3D_Axis2_Size13x43x180) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.run();
 
     const std::vector<std::float64_t> output =
@@ -312,7 +313,7 @@ TEST_F(MathTest, Softmax_AutoGrad_Test_1) {
   {
     tf::graph_context ctx;
 
-    C = A.softmax(0);
+    C = tf::ops::softmax(A, 0);
     ctx.inject_gradient(C, d_C); // this has to go before compute_gradient();
 
     ctx.run();
@@ -342,21 +343,21 @@ TEST_F(MathTest, Softmax_AutoGrad_Test_2) {
   d_E.tf_create(tf_float64, 72, 17);
   d_F.tf_create(tf_float64, 13, 17);
 
-  A.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_A.bin", a_size)
-                  .data());
-  C.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_C.bin", c_size)
-                  .data());
-  D.tensor_of(load_bin("test/data/Softmax_Autograd_Test_2_D.bin", a_size)
-                  .data());
+  A.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_A.bin", a_size).data());
+  C.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_C.bin", c_size).data());
+  D.tensor_of(
+      load_bin("test/data/Softmax_Autograd_Test_2_D.bin", a_size).data());
   d_E.tensor_of(1.0, 1.0);
   d_F.tensor_of(1.0, 1.0);
 
   {
     tf::graph_context ctx;
 
-    B = A.softmax(1);
-    E = B.matmul(C);
-    F = B.add(D);
+    B = tf::ops::softmax(A, 1);
+    E = tf::ops::matmul(B, C);
+    F = tf::ops::add(B, D);
     ctx.inject_gradient(E, d_E);
     ctx.inject_gradient(F, d_F);
 

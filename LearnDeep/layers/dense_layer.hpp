@@ -17,7 +17,7 @@
  */
 
 /** calculation
- * input.matmul(weights) + bias
+ * matmul(input, weights) + bias
  */
 
 /** Tensor dimensions training
@@ -30,7 +30,7 @@
  */
 
 /** calculation
- * input.matmul(weights) + bias
+ * matmul(input, weights) + bias
  */
 
 class Dense : public Layer {

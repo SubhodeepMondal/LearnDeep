@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -1632,7 +1633,7 @@ TEST_F(MathTest, Eager_MatrixMultiplication_2D) {
   A_16_32.tensor_of(a_double_inp_32_16);
   B_32_16.tensor_of(b_double_inp_16_32);
 
-  C_16_16 = A_16_32.matmul(B_32_16);
+  C_16_16 = tf::ops::matmul(A_16_32, B_32_16);
 
   for (unsigned j = 0; j < 16; j++) {
     for (int i = 0; i < 16; i++) {
@@ -1649,7 +1650,7 @@ TEST_F(MathTest, Eager_MatrixMultiplication_2D) {
   A_75_37.tensor_of(a_double_inp_37_75);
   B_46_75.tensor_of(b_double_inp_75_46);
 
-  C_46_37 = A_75_37.matmul(B_46_75);
+  C_46_37 = tf::ops::matmul(A_75_37, B_46_75);
 
   for (unsigned j = 0; j < 37; j++) {
     for (int i = 0; i < 46; i++) {
@@ -1907,7 +1908,7 @@ TEST_F(MathTest, Graph_MatrixMultiplication_2D) {
   {
     tf::graph_context ctx;
 
-    C_16_16 = A_16_32.matmul(B_32_16);
+    C_16_16 = tf::ops::matmul(A_16_32, B_32_16);
     ctx.run();
 
     for (unsigned j = 0; j < 16; j++) {
@@ -3314,7 +3315,7 @@ TEST_F(MathTest, Graph_MatrixMultiplication_2D) {
   {
     tf::graph_context ctx;
 
-    C_46_37 = A_75_37.matmul(B_46_75);
+    C_46_37 = tf::ops::matmul(A_75_37, B_46_75);
 
     ctx.run();
 
@@ -3710,7 +3711,7 @@ TEST_F(MathTest, Graph_MatrixMultiplication_Grad_2D) {
   {
     tf::graph_context ctx;
 
-    C_16_16 = A_16_32.matmul(B_32_16);
+    C_16_16 = tf::ops::matmul(A_16_32, B_32_16);
     ctx.initialize_gradient();
 
     ctx.run();
@@ -4184,9 +4185,9 @@ TEST_F(MathTest, Graph_MatrixMultiplication_Gradient_Pipeline_2D) {
   {
     tf::graph_context ctx;
 
-    C_16_16 = A_16_32.matmul(B_32_16);
-    pow_out_16_16 = C_16_16.pow(2);
-    matmul_out_16_16 = C_16_16.mul(D_16_16);
+    C_16_16 = tf::ops::matmul(A_16_32, B_32_16);
+    pow_out_16_16 = tf::ops::pow(C_16_16, 2);
+    matmul_out_16_16 = tf::ops::mul(C_16_16, D_16_16);
 
     ctx.run();
 

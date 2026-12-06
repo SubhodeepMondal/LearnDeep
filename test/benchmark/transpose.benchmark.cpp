@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // ------------------  BenchMark Eager Transpose ---------------
@@ -12,7 +13,7 @@ static void mat_transpose_eager_tensor(benchmark::State &state) {
   A.tensor_of(-0.5, 0.85);
 
   for (auto _ : state) {
-    C = A.transpose();           // Perform matrix addition
+    C = tf::ops::transpose(A);   // Perform matrix addition
     benchmark::DoNotOptimize(C); // Prevent compiler optimization
   }
 
@@ -37,7 +38,7 @@ static void mat_transpose_graph_tensor(benchmark::State &state) {
   A.tensor_of(-0.5, 0.85);
   {
     tf::graph_context ctx;
-    C = A.transpose();
+    C = tf::ops::transpose(A);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix addition

@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Graph sigmoid --------
@@ -13,7 +14,7 @@ static void mat_sigmoid_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.sigmoid(0);
+    C = tf::ops::sigmoid(A, 0);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix sigmoid

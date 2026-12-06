@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -39,8 +40,8 @@ TEST_F(MathTest, Eraph_General_Matrix_Multiplication_2D) {
   B.tensor_of(b);
   C.tensor_of(c);
 
-  D = A.matmul(B);
-  E = D.add(C);
+  D = tf::ops::matmul(A, B);
+  E = tf::ops::add(D, C);
 
   for (int i = 0; i < 16; i++) {
     EXPECT_NEAR(E.getData()[i], e_gemm[i], 0.0001);
@@ -85,8 +86,8 @@ TEST_F(MathTest, Graph_General_Matrix_Multiplication_2D) {
 
   {
     tf::graph_context ctx;
-    D = A.matmul(B);
-    E = D.add(C);
+    D = tf::ops::matmul(A, B);
+    E = tf::ops::add(D, C);
 
     ctx.run();
 

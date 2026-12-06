@@ -1,5 +1,6 @@
 #include <LearnDeep/api/tensor.h>
 #include <algorithm>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -1003,8 +1004,8 @@ TEST_F(MathTest, Eager_MatrixTranspose_2D) {
   A_19_47.tf_create(tf_float64, 19, 47);
   A_19_47.tensor_of(a_double_inp_19_47);
 
-  C_32_16 = A_16_32.transpose();
-  C_47_19 = A_19_47.transpose();
+  C_32_16 = tf::ops::transpose(A_16_32);
+  C_47_19 = tf::ops::transpose(A_19_47);
 
   for (unsigned j = 0; j < 16; j++) {
     for (int i = 0; i < 32; i++) {
@@ -1035,8 +1036,8 @@ TEST_F(MathTest, Graph_MatrixTranspose_2D) {
   {
     tf::graph_context ctx;
 
-    C_32_16 = A_16_32.transpose();
-    C_47_19 = A_19_47.transpose();
+    C_32_16 = tf::ops::transpose(A_16_32);
+    C_47_19 = tf::ops::transpose(A_19_47);
 
     ctx.run();
 

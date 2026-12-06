@@ -1,5 +1,6 @@
 // Library Header
 #include <absl/log/log.h>
+#include <api/ops_api.h>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -10,12 +11,12 @@
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 
-REGISTER_INTERNAL_LOSS(
-    "categorical_cross_entropy",
-    [](const LossConfig &config) -> std::unique_ptr<Loss> {
-      return std::make_unique<CategoricalCrossEntropy>(
-          lossInputs(config), lossName(config, "categorical_cross_entropy"));
-    });
+REGISTER_INTERNAL_LOSS("categorical_cross_entropy",
+                       [](const LossConfig &config) -> std::unique_ptr<Loss> {
+                         return std::make_unique<CategoricalCrossEntropy>(
+                             lossInputs(config),
+                             lossName(config, "categorical_cross_entropy"));
+                       });
 
 std::string_view CategoricalCrossEntropy::type() const {
   return tf::loss::type::categorical_cross_entropy;
@@ -61,12 +62,13 @@ void CategoricalCrossEntropy::forward(std::vector<tf::tensor *> inputs,
   this->loss_tensor_batch.tf_create(dims, training_input.dt_type);
   this->loss_tensor.tf_create(dims, training_input.dt_type);
 
-  this->log_value = training_input.log();
-  this->log_difference = this->log_value.mul(this->target_aliases[0]);
-  this->loss_tensor_batch = this->log_difference.scale(-1.0f);
-  this->loss_tensor = this->loss_tensor_batch.scale(
+  this->log_value = tf::ops::log(training_input);
+  this->log_difference = tf::ops::mul(this->log_value, this->target_aliases[0]);
+  this->loss_tensor_batch = tf::ops::scale(this->log_difference, -1.0f);
+  this->loss_tensor = tf::ops::scale(
+      this->loss_tensor_batch,
       1.0 / training_input
-                 .getDimensions()[training_input.getNoOfDimensions() - 1]);
+                .getDimensions()[training_input.getNoOfDimensions() - 1]);
 }
 
 void CategoricalCrossEntropy::backward() {
@@ -75,10 +77,9 @@ void CategoricalCrossEntropy::backward() {
 
     Graph *g = GraphManager::instance().getCurrentGraph();
     if (g)
-      this->grad_training_inputs =
-          tf::tensor(this->training_input_aliases[0].dt_type,
-                     g->getGradientTensor(
-                         this->training_input_aliases[0].getPtr()));
+      this->grad_training_inputs = tf::tensor(
+          this->training_input_aliases[0].dt_type,
+          g->getGradientTensor(this->training_input_aliases[0].getPtr()));
   }
 }
 
@@ -93,14 +94,15 @@ CategoricalCrossEntropy::calculate(std::vector<tf::tensor> &predicted_output,
 
   if (predicted_output.size() == 1) {
 
-    tf::tensor temp_log = predicted_output[0].log(false);
+    tf::tensor temp_log = tf::ops::log(predicted_output[0], false);
 
-    tf::tensor temp_diff = temp_log.mul(target_output[0], false);
+    tf::tensor temp_diff = tf::ops::mul(temp_log, target_output[0], false);
 
-    tf::tensor temp_loss_tensor = temp_diff.scale(-1.0f, false);
+    tf::tensor temp_loss_tensor = tf::ops::scale(temp_diff, -1.0f, false);
 
     // Mean over batch
-    temp_loss_tensor = temp_loss_tensor.scale(
+    temp_loss_tensor = tf::ops::scale(
+        temp_loss_tensor,
         1.0 / predicted_output[0]
                   .getDimensions()[predicted_output[0].getNoOfDimensions() - 1],
         false);

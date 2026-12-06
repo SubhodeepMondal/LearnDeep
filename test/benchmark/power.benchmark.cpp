@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // // -------- Benchmark Eager Power --------
@@ -12,7 +13,7 @@
 //   A.tensor_of(-0.5, 0.85);
 
 //   for (auto _ : state) {
-//     C = A.pow(2);                   // Perform matrix Power
+//     C = tf::ops::pow(A, 2);                   // Perform matrix Power
 //     benchmark::DoNotOptimize(C); // Prevent compiler optimization
 //   }
 
@@ -39,7 +40,7 @@ static void mat_power_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.pow(2);
+    C = tf::ops::pow(A, 2);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix power

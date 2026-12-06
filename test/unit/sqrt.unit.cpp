@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -21,7 +22,7 @@ TEST_F(MathTest, Eager_MatrixSQRT_2D) {
 
   A.tensor_of(a);
 
-  C = A.sqrt();
+  C = tf::ops::sqrt(A);
 
   for (int i = 0; i < 16; i++) {
     EXPECT_NEAR(C.getData()[i], c_scale[i], 0.0001);
@@ -48,7 +49,7 @@ TEST_F(MathTest, Graph_MatrixSQRT_2D) {
   {
     tf::graph_context ctx;
 
-    C = A.sqrt();
+    C = tf::ops::sqrt(A);
 
     ctx.run();
 

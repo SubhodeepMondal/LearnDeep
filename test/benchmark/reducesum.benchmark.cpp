@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Graph reducesum --------
@@ -13,7 +14,7 @@ static void mat_reducesum_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.reducesum({0});
+    C = tf::ops::reducesum(A, {0});
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix reducesum

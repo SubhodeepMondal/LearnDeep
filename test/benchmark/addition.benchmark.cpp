@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager Addition --------
@@ -14,7 +15,7 @@ static void mat_add_eager_tensor(benchmark::State &state) {
   B.tensor_of(0.25, 0.75);
 
   for (auto _ : state) {
-    C = A.add(B);                // Perform matrix addition
+    C = tf::ops::add(A, B);      // Perform matrix addition
     benchmark::DoNotOptimize(C); // Prevent compiler optimization
   }
 
@@ -42,7 +43,7 @@ static void mat_add_graph_tensor(benchmark::State &state) {
   B.tensor_of(0.25, 0.75);
   {
     tf::graph_context ctx;
-    C = A.add(B);
+    C = tf::ops::add(A, B);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix addition

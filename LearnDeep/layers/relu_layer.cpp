@@ -3,6 +3,7 @@
 #include "layer_enum.hpp"
 #include "layer_registry.hpp"
 #include "layers.hpp"
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 #include <optimizers/optimizers.hpp>
@@ -53,7 +54,7 @@ Relu::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
     for (unsigned i = 0; i < training_inputs->getNoOfDimensions(); i++)
       input_dims.push_back(training_inputs->getDimensions()[i]);
 
-    this->training_output = training_inputs->relu();
+    this->training_output = tf::ops::relu(*training_inputs);
     this->training_outputs.push_back(&training_output);
 
   } else {
@@ -67,7 +68,7 @@ Relu::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
 std::vector<tf::tensor> Relu::calculate(std::vector<tf::tensor> inputs) {
   std::vector<tf::tensor> output;
   if (inputs.size() == 1) {
-    output.emplace_back(inputs[0].relu(false));
+    output.emplace_back(tf::ops::relu(inputs[0], false));
   }
   return output;
 }
@@ -122,7 +123,8 @@ Relu::getLayerParameter(std::string_view layer_parameter, bool print_flag) {
   } else if (layer_parameter == training_input) {
     LOG(INFO) << "Layer: Relu, training input:\n";
     for (const tf::tensor *training_input : this->getTrainingInputAliases())
-      layer_parameter_tensor.push_back(const_cast<tf::tensor *>(training_input));
+      layer_parameter_tensor.push_back(
+          const_cast<tf::tensor *>(training_input));
   } else if (layer_parameter == training_output) {
     LOG(INFO) << "Layer: Relu, training output:\n";
     for (tf::tensor *training_output_tensor : this->training_outputs)

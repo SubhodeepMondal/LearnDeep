@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Graph scale --------
@@ -13,7 +14,7 @@ static void mat_scale_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.scale(0.657);
+    C = tf::ops::scale(A, 0.657);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix scale

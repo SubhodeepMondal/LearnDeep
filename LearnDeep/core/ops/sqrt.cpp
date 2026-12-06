@@ -4,6 +4,7 @@
 
 // Library Headers
 #include "opskernel.h"
+#include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
 #include <core/framework/MathLibrary.h>
@@ -92,17 +93,42 @@ void Opssqrt::printoutput() {
 }
 
 void Opssqrt::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-#ifdef ENABLE_CUDA
-  double *d_arr[2];
-  d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-  d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-
-  gpu::gpu_mat_sqrt_f64(d_arr, arr);
-#else
-  if (__builtin_cpu_supports("avx2")) {
-    avx2::avx2_sqrt_f64(ptr, arr);
-  } else {
+  switch (get_global_kernel()) {
+  case KernelType::CPU_SCALAR:
     cpu::__msqrt(ptr, arr);
+    return;
+  case KernelType::AVX2:
+    if (!__builtin_cpu_supports("avx2"))
+      throw std::runtime_error("AVX2 not supported on this CPU");
+    avx2::avx2_sqrt_f64(ptr, arr);
+    return;
+  case KernelType::GPU:
+#ifdef ENABLE_CUDA
+  {
+    double *d_arr[2];
+    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
+    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
+    gpu::gpu_mat_sqrt_f64(d_arr, arr);
+    return;
   }
+#else
+    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
 #endif
+  case KernelType::AUTO:
+  default:
+#ifdef ENABLE_CUDA
+    {
+      double *d_arr[2];
+      d_arr[0] = reinterpret_cast<double *>(ptr[0]);
+      d_arr[1] = reinterpret_cast<double *>(ptr[1]);
+      gpu::gpu_mat_sqrt_f64(d_arr, arr);
+      return;
+    }
+#else
+    if (__builtin_cpu_supports("avx2"))
+      avx2::avx2_sqrt_f64(ptr, arr);
+    else
+      cpu::__msqrt(ptr, arr);
+#endif
+  }
 }

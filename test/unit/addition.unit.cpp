@@ -1,5 +1,6 @@
 #include "LinearAlgebraFixtures.unit.hpp"
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "addition.data.hpp"
@@ -20,7 +21,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_1) {
   A_16_8.tensor_of(a_double_16_8);
   B_16_8.tensor_of(b_double_16_8);
 
-  C_16_8 = A_16_8.add(B_16_8);
+  C_16_8 = tf::ops::add(A_16_8, B_16_8);
 
   for (int j = 0; j < 8; j++) {
     for (int i = 0; i < 16; i++) {
@@ -48,7 +49,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_2) {
   A_19_31.tensor_of(a_double_19_31);
   B_19_31.tensor_of(b_double_19_31);
 
-  C_19_31 = A_19_31.add(B_19_31);
+  C_19_31 = tf::ops::add(A_19_31, B_19_31);
 
   for (int j = 0; j < 31; j++) {
     for (int i = 0; i < 19; i++) {
@@ -76,7 +77,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_3) {
   A_12_81_5.tensor_of(a_double_12_81_5);
   B_12_81_5.tensor_of(b_double_12_81_5);
 
-  C_12_81_5 = A_12_81_5.add(B_12_81_5);
+  C_12_81_5 = tf::ops::add(A_12_81_5, B_12_81_5);
 
   for (unsigned k = 0; k < 5; k++) {
     for (unsigned j = 0; j < 81; j++) {
@@ -107,7 +108,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_4) {
   A_13_6_5.tensor_of(a_double_13_6_5);
   B_13_6.tensor_of(b_double_13_6);
 
-  C_13_6_5 = A_13_6_5.add(B_13_6);
+  C_13_6_5 = tf::ops::add(A_13_6_5, B_13_6);
 
   for (unsigned k = 0; k < 5; k++) {
     for (unsigned j = 0; j < 6; j++) {
@@ -137,7 +138,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_5) {
   A_5_3_4.tensor_of(a_double_5_3_4);
   B_5_1_4.tensor_of(b_double_5_1_4);
 
-  C_5_3_4 = A_5_3_4.add(B_5_1_4);
+  C_5_3_4 = tf::ops::add(A_5_3_4, B_5_1_4);
 
   for (unsigned k = 0; k < 4; k++) {
     for (unsigned j = 0; j < 3; j++) {
@@ -167,7 +168,7 @@ TEST_F(MathTest, MatrixAddition_Eager_Test_6) {
   A_12_3_4_7_9.tensor_of(a_double_12_3_4_7_9);
   B_1_3_1_1_9.tensor_of(b_double_1_3_1_1_9);
 
-  C_12_3_4_7_9 = A_12_3_4_7_9.add(B_1_3_1_1_9);
+  C_12_3_4_7_9 = tf::ops::add(A_12_3_4_7_9, B_1_3_1_1_9);
 
   for (unsigned k = 0; k < 189; k++) {
     for (unsigned j = 0; j < 3; j++) {
@@ -196,7 +197,7 @@ TEST_F(MathTest, MatrixAddition_Graph_Test_7) {
   {
     tf::graph_context ctx;
 
-    C_16_8 = A_16_8.add(B_16_8);
+    C_16_8 = tf::ops::add(A_16_8, B_16_8);
 
     ctx.run();
 
@@ -223,7 +224,7 @@ TEST_F(MathTest, MatrixAddition_Graph_Test_8) {
   {
     tf::graph_context ctx;
 
-    C_56_64 = A_56_64.add(B_56);
+    C_56_64 = tf::ops::add(A_56_64, B_56);
 
     ctx.run();
 
@@ -271,7 +272,7 @@ TEST_F(MathTest, MatrixAddition_Graph_Test_9) {
   {
     tf::graph_context ctx;
 
-    C_13_7 = A_13_7.add(B_1);
+    C_13_7 = tf::ops::add(A_13_7, B_1);
 
     ctx.run();
     ctx.initialize_gradient();
@@ -331,9 +332,9 @@ TEST_F(MathTest, MatrixAddition_GraphGradient_Test_10) {
     //     |
     //     F
     tf::graph_context ctx;
-    C = A.add(B);
-    D = C.mul(E);
-    F = C.mul(D);
+    C = tf::ops::add(A, B);
+    D = tf::ops::mul(C, E);
+    F = tf::ops::mul(C, D);
 
     ctx.run();
 
@@ -407,9 +408,9 @@ TEST_F(MathTest, MatrixAddition_GraphGradient_Test_11) {
     //     |
     //     F
     tf::graph_context ctx;
-    C_16_33 = A_16_33.add(B_16);
-    D_16_33 = C_16_33.mul(E_16_33);
-    F_16_33 = C_16_33.mul(D_16_33);
+    C_16_33 = tf::ops::add(A_16_33, B_16);
+    D_16_33 = tf::ops::mul(C_16_33, E_16_33);
+    F_16_33 = tf::ops::mul(C_16_33, D_16_33);
 
     ctx.run();
 

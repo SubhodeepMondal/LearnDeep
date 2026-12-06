@@ -1,5 +1,5 @@
-#ifndef NDYNAMIC_ARRAY
-#define NDYNAMIC_ARRAY
+#ifndef CORE_TENSOR_STORAGE_H
+#define CORE_TENSOR_STORAGE_H
 
 #include <array>
 #include <cstdarg>
@@ -9,7 +9,7 @@
 
 #include "type.h"
 
-template <typename T> class ndarray {
+template <typename T> class Tensor {
   std::string obj_name;
   DataType tensor_type;
   unsigned nDim, nElem;
@@ -23,25 +23,25 @@ template <typename T> class ndarray {
 
 public:
   // ----------------- Rule of 5 -------------------
-  ndarray();
+  Tensor();
 
-  ndarray(unsigned, const unsigned *, DataType);
+  Tensor(unsigned, const unsigned *, DataType);
 
-  ndarray(unsigned, const unsigned *, DataType, bool);
+  Tensor(unsigned, const unsigned *, DataType, bool);
 
   // copy constructor.
-  ndarray(const ndarray<T> &ndarray);
+  Tensor(const Tensor<T> &other);
 
   // Copy assignment (deep copy).
-  ndarray<T> &operator=(const ndarray<T> &ndarray);
+  Tensor<T> &operator=(const Tensor<T> &other);
 
   // Move constructor (steal resources).
-  ndarray(ndarray<T> &&ndarray) noexcept;
+  Tensor(Tensor<T> &&other) noexcept;
 
   // Move assignment (steal resources).
-  ndarray<T> &operator=(ndarray<T> &&ndarray) noexcept;
+  Tensor<T> &operator=(Tensor<T> &&other) noexcept;
 
-  ~ndarray();
+  ~Tensor();
 
   /// @brief returns pointer to the first address of the tensor
   /// @tparam None
@@ -75,7 +75,7 @@ public:
 
   void initData(T *data);
 
-  void initData(ndarray<T> incData);
+  void initData(Tensor<T> incData);
 
   /** @brief returns number of element for existing tensor */
   /// @tparam None
@@ -110,9 +110,9 @@ public:
 
   T operator()(unsigned);
 
-  ndarray<T> &operator[](unsigned);
+  Tensor<T> &operator[](unsigned);
 };
 
 // #include "NDynamicArray.tpp"
 
-#endif // NDYNAMIC_ARRAY
+#endif // CORE_TENSOR_STORAGE_H

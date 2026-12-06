@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager Mean --------
@@ -12,7 +13,7 @@
 //   A.tensor_of(-0.5, 0.85);
 
 //   for (auto _ : state) {
-//     C = A.mean(0);                   // Perform matrix Mean
+//     C = tf::ops::mean(A, 0);                   // Perform matrix Mean
 //     benchmark::DoNotOptimize(C); // Prevent compiler optimization
 //   }
 
@@ -39,7 +40,7 @@ static void mat_mean_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.mean(0);
+    C = tf::ops::mean(A, 0);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix mean

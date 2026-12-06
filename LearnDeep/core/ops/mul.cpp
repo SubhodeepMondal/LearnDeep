@@ -5,6 +5,7 @@
 
 // Library Headers
 #include "kernelmanager.h"
+#include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
 #include <core/framework/MathLibrary.h>
@@ -104,34 +105,77 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
   }
 
   for (unsigned i = 0; i < 2; i++) {
-
-    // Finding d/dx[i] for multiplication operation
-    //  f(x[i]) = x[i] * x_b
-    //  f'(x[i]) = x_b
-
-    // graph setup for d/dx[i] * z'
+    // Form the elementwise product at the output shape first. If the input
+    // was broadcast, reduce the product back to that input's shape below.
     Ops *ops_mul = new Opsmul();
-    tensor_ptr[0] = this->inputs[(2 - i - 1) % 2];
-    tensor_ptr[1] = this->incoming_gradient;
-
-    // input initialization
+    tensor_ptr[0] = this->incoming_gradient;
+    tensor_ptr[1] = this->inputs[1 - i];
     ops_mul->initializeinputs(tensor_ptr);
+
+    Tensor<std::float64_t> *product =
+        new Tensor<std::float64_t>(*this->incoming_gradient);
+    ops_mul->initializeoutput(product);
     gradient_graph->addGradientNode(ops_mul);
     gradient_graph->addGradientNode(tensor_ptr[0]);
     gradient_graph->addGradientNode(tensor_ptr[1]);
+    gradient_graph->addGradientNode(product);
     gradient_graph->addGradientEdge(tensor_ptr[0], ops_mul);
     gradient_graph->addGradientEdge(tensor_ptr[1], ops_mul);
+    gradient_graph->addGradientEdge(ops_mul, product);
 
-    // output initialization
-    this->outgoing_gradients[i] = new Tensor<std::float64_t>(*this->inputs[i]);
-    ops_mul->initializeoutput(this->outgoing_gradients[i]);
-    gradient_graph->addGradientNode(this->outgoing_gradients[i]);
-    gradient_graph->addGradientEdge(ops_mul, this->outgoing_gradients[i]);
-    // End of d/dx[i] * z'
+    Tensor<std::float64_t> *input_gradient = product;
+    const unsigned input_rank = this->inputs[i]->getNoOfDimensions();
+    const unsigned output_rank = this->output->getNoOfDimensions();
+
+    std::vector<unsigned> singleton_axes;
+    for (unsigned axis = 0; axis < input_rank; ++axis) {
+      if (this->inputs[i]->getDimensions()[axis] == 1 &&
+          this->output->getDimensions()[axis] != 1)
+        singleton_axes.push_back(axis);
+    }
+
+    if (!singleton_axes.empty()) {
+      Ops *reduce_keep_dims = new Opsreducesum(true);
+      reduce_keep_dims->initializeinputs(&input_gradient);
+      reduce_keep_dims->initializeReductionDims(singleton_axes.size(),
+                                                singleton_axes.data());
+      Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
+      reduce_keep_dims->initializeoutput(reduced);
+
+      gradient_graph->addGradientNode(reduce_keep_dims);
+      gradient_graph->addGradientNode(input_gradient);
+      gradient_graph->addGradientNode(reduced);
+      gradient_graph->addGradientEdge(input_gradient, reduce_keep_dims);
+      gradient_graph->addGradientEdge(reduce_keep_dims, reduced);
+      input_gradient = reduced;
+    }
+
+    if (input_rank < output_rank) {
+      std::vector<unsigned> trailing_axes;
+      for (unsigned axis = input_rank; axis < output_rank; ++axis)
+        trailing_axes.push_back(axis);
+
+      Ops *reduce_trailing_dims = new Opsreducesum();
+      reduce_trailing_dims->initializeinputs(&input_gradient);
+      reduce_trailing_dims->initializeReductionDims(trailing_axes.size(),
+                                                    trailing_axes.data());
+      Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
+      reduce_trailing_dims->initializeoutput(reduced);
+
+      gradient_graph->addGradientNode(reduce_trailing_dims);
+      gradient_graph->addGradientNode(input_gradient);
+      gradient_graph->addGradientNode(reduced);
+      gradient_graph->addGradientEdge(input_gradient, reduce_trailing_dims);
+      gradient_graph->addGradientEdge(reduce_trailing_dims, reduced);
+      input_gradient = reduced;
+    }
+
+    this->outgoing_gradients[i] = input_gradient;
   }
 }
 
 void Opsmul::initializeinputs(Tensor<std::float64_t> **inputs) {
+  validate_elementwise_operands(inputs);
   unsigned i;
   // this->inputs = new Tensor<std::float64_t> *[this->no_of_inputs];
 

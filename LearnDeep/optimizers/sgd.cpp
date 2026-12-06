@@ -1,5 +1,6 @@
 #include "optimizers.hpp"
 
+#include <api/ops_api.h>
 #include <core/graph/graph_manager.hpp>
 
 #include "optimizer_registry.hpp"
@@ -53,8 +54,8 @@ void SGD::createParameterUpdateGraph(tf::tensor param, tf::tensor &update_param,
     dims.push_back(param.getDimensions()[i]);
   state.scaled_gradient.tf_create(dims, param.dt_type);
 
-  state.scaled_gradient = gradient_param.scale(learning_rate);
-  update_param = state.param.sub(state.scaled_gradient);
+  state.scaled_gradient = tf::ops::scale(gradient_param, learning_rate);
+  update_param = tf::ops::sub(state.param, state.scaled_gradient);
 }
 
 void SGD::updateLearningRate(std::float64_t learning_rate) {
@@ -71,8 +72,7 @@ REGISTER_INTERNAL_OPTIMIZER(
       return std::make_unique<SGD>(config);
     },
     [](const OptimizerRegistry::OptimizerHandle &optimizer,
-       const std::string &parameter,
-       const tf::OptimizerParameterValue &value) {
+       const std::string &parameter, const tf::OptimizerParameterValue &value) {
       auto *sgd = dynamic_cast<SGD *>(optimizer.get());
       const double *learning_rate = std::get_if<double>(&value);
       if (!sgd || !learning_rate ||

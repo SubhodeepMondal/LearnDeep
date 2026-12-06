@@ -4,6 +4,7 @@
 #include "layer_registry.hpp"
 #include "layers.hpp"
 #include <absl/log/log.h>
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 #include <optimizers/optimizers.hpp>
@@ -117,8 +118,10 @@ Dense::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
       this->training_bias.tf_create(arr, tf_float64);
       this->grad_bias.tf_create(arr, tf_float64);
 
-      this->training_matmul_result = training_inputs->matmul(training_weight);
-      this->training_output = training_matmul_result.add(training_bias);
+      this->training_matmul_result =
+          tf::ops::matmul(*training_inputs, training_weight);
+      this->training_output =
+          tf::ops::add(training_matmul_result, training_bias);
       this->training_outputs.push_back(&training_output);
 
     } else {
@@ -138,8 +141,8 @@ std::vector<tf::tensor> Dense::calculate(std::vector<tf::tensor> inputs) {
   initializeParameters();
   std::vector<tf::tensor> output;
   if (inputs.size() == 1) {
-    tf::tensor matmul_out = inputs[0].matmul(weight, false);
-    output.emplace_back(matmul_out.add(bias, false));
+    tf::tensor matmul_out = tf::ops::matmul(inputs[0], weight, false);
+    output.emplace_back(tf::ops::add(matmul_out, bias, false));
   }
   return output;
 }
@@ -262,7 +265,8 @@ Dense::getLayerParameter(std::string_view layer_parameter, bool print_flag) {
   } else if (layer_parameter == training_input) {
     LOG(INFO) << "Layer: Dense, training input:\n";
     for (const tf::tensor *training_input : this->getTrainingInputAliases())
-      layer_parameter_tensor.push_back(const_cast<tf::tensor *>(training_input));
+      layer_parameter_tensor.push_back(
+          const_cast<tf::tensor *>(training_input));
   } else if (layer_parameter == training_weight) {
     LOG(INFO) << "Layer: Dense, training weight:\n";
     layer_parameter_tensor.push_back(&this->training_weight);

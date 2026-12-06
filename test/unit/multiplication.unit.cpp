@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -28,7 +29,7 @@ TEST_F(MathTest, Eager_MatrixHarmandMultiplication_2D) {
   A.tensor_of(a);
   B.tensor_of(b);
 
-  C = A * B;
+  C = tf::ops::mul(A, B);
   for (int i = 0; i < 16; i++) {
     EXPECT_NEAR(C.getData()[i], c_add[i], 0.0001);
   }
@@ -61,7 +62,7 @@ TEST_F(MathTest, Graph_MatrixHarmandMultiplication_2D) {
   {
     tf::graph_context ctx;
 
-    C = A.mul(B);
+    C = tf::ops::mul(A, B);
 
     ctx.run();
 
@@ -121,8 +122,8 @@ TEST_F(MathTest, Graph_MatrixHarmandMultiplication_Grad_2D) {
   {
     tf::graph_context ctx;
 
-    C = A.mul(B);
-    D = C.mul(E);
+    C = tf::ops::mul(A, B);
+    D = tf::ops::mul(C, E);
 
     ctx.run();
 

@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <benchmark/benchmark.h>
 
 // -------- Benchmark Eager Matmul --------
@@ -20,7 +21,7 @@ static void mat_matmul_eager_tensor(benchmark::State &state) {
   // }
 
   for (auto _ : state) {
-    C = A.matmul(B);             // Perform matrix Matmul
+    C = tf::ops::matmul(A, B);   // Perform matrix Matmul
     benchmark::DoNotOptimize(C); // Prevent compiler optimization
   }
 
@@ -57,7 +58,7 @@ static void mat_matmul_graph_tensor(benchmark::State &state) {
   {
     tf::graph_context ctx;
 
-    C = A.matmul(B);
+    C = tf::ops::matmul(A, B);
 
     for (auto _ : state) {
       ctx.run();                   // Perform matrix Matmul

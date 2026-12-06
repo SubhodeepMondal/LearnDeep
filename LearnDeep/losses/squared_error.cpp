@@ -8,15 +8,16 @@
 // Library Header
 #include "loss.hpp"
 #include "loss_registry.hpp"
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 
-REGISTER_INTERNAL_LOSS(
-    "squared_error",
-    [](const LossConfig &config) -> std::unique_ptr<Loss> {
-      return std::make_unique<SquaredError>(
-          lossInputs(config), lossName(config, "mean_squared_loss"));
-    });
+REGISTER_INTERNAL_LOSS("squared_error",
+                       [](const LossConfig &config) -> std::unique_ptr<Loss> {
+                         return std::make_unique<SquaredError>(
+                             lossInputs(config),
+                             lossName(config, "mean_squared_loss"));
+                       });
 
 std::string_view SquaredError::type() const {
   return tf::loss::type::squared_error;
@@ -63,16 +64,17 @@ void SquaredError::forward(std::vector<tf::tensor *> inputs,
   this->differences.tf_create(dims, training_input.dt_type);
   this->loss_tensor.tf_create({1}, training_input.dt_type);
 
-  this->differences = training_input.sub(this->target_aliases[0]);
-  this->loss_tensor_batch = this->differences.pow(2);
+  this->differences = tf::ops::sub(training_input, this->target_aliases[0]);
+  this->loss_tensor_batch = tf::ops::pow(this->differences, 2);
 
   // Reduce batch first, then all remaining feature dimensions.
   this->loss_reduction_intermediates.clear();
   this->loss_reduction_intermediates.push_back(
-      this->loss_tensor_batch.mean(feature_dimension_count));
+      tf::ops::mean(this->loss_tensor_batch, feature_dimension_count));
 
   for (unsigned i = 0; i < feature_dimension_count; ++i) {
-    tf::tensor reduced = this->loss_reduction_intermediates.back().mean(0);
+    tf::tensor reduced =
+        tf::ops::mean(this->loss_reduction_intermediates.back(), 0);
     if (i + 1 == feature_dimension_count) {
       this->loss_tensor = std::move(reduced);
     } else {
@@ -80,8 +82,7 @@ void SquaredError::forward(std::vector<tf::tensor *> inputs,
     }
   }
   if (feature_dimension_count == 0)
-    this->loss_tensor =
-        std::move(this->loss_reduction_intermediates.back());
+    this->loss_tensor = std::move(this->loss_reduction_intermediates.back());
 }
 
 void SquaredError::backward() {
@@ -90,10 +91,9 @@ void SquaredError::backward() {
 
     Graph *g = GraphManager::instance().getCurrentGraph();
     if (g)
-      this->grad_training_inputs =
-          tf::tensor(this->training_input_aliases[0].dt_type,
-                     g->getGradientTensor(
-                         this->training_input_aliases[0].getPtr()));
+      this->grad_training_inputs = tf::tensor(
+          this->training_input_aliases[0].dt_type,
+          g->getGradientTensor(this->training_input_aliases[0].getPtr()));
   }
 }
 
@@ -108,16 +108,17 @@ SquaredError::calculate(std::vector<tf::tensor> &predicted_output,
 
   if (predicted_output.size() == 1) {
 
-    tf::tensor temp_diff = predicted_output[0].sub(target_outptut[0], false);
+    tf::tensor temp_diff =
+        tf::ops::sub(predicted_output[0], target_outptut[0], false);
 
-    tf::tensor temp_loss_tensor = temp_diff.pow(2, false);
+    tf::tensor temp_loss_tensor = tf::ops::pow(temp_diff, 2, false);
 
     for (unsigned i = 0; i < predicted_output[0].getNoOfDimensions(); i++) {
 
       unsigned axis =
           (i == 0) ? predicted_output[0].getNoOfDimensions() - 1 : 0;
 
-      temp_loss_tensor = temp_loss_tensor.mean(axis, false);
+      temp_loss_tensor = tf::ops::mean(temp_loss_tensor, axis, false);
     }
     this->prev_loss_value = temp_loss_tensor.getData()[0];
     return this->prev_loss_value;
@@ -173,8 +174,8 @@ SquaredError::getLossParameter(std::string_view loss_parameter) {
 }
 
 std::unordered_set<std::string> SquaredError::parameterNames() const {
-  return {std::string(tf::loss::parameter::squared_error_predicted_output),
-          std::string(tf::loss::parameter::squared_error_target_output),
-          std::string(
-              tf::loss::parameter::squared_error_grad_predicted_output)};
+  return {
+      std::string(tf::loss::parameter::squared_error_predicted_output),
+      std::string(tf::loss::parameter::squared_error_target_output),
+      std::string(tf::loss::parameter::squared_error_grad_predicted_output)};
 }

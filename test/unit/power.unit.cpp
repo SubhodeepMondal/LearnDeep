@@ -1,4 +1,5 @@
 #include <LearnDeep/api/tensor.h>
+#include <api/ops_api.h>
 #include <gtest/gtest.h>
 
 #include "LinearAlgebraFixtures.unit.hpp"
@@ -19,7 +20,7 @@ TEST_F(MathTest, Eager_MatrixPower_2D) {
   A.tf_create(tf_float64, 4, 4);
   A.tensor_of(a);
 
-  C = A.pow(2);
+  C = tf::ops::pow(A, 2);
 
   for (int i = 0; i < 16; i++) {
     EXPECT_NEAR(C.getData()[i], c_power[i], 0.0001);
@@ -46,7 +47,7 @@ TEST_F(MathTest, Graph_MatrixPower_2D) {
   {
     tf::graph_context ctx;
 
-    C = A.pow(2);
+    C = tf::ops::pow(A, 2);
 
     ctx.run();
 
@@ -96,8 +97,8 @@ TEST_F(MathTest, Eager_MatrixPower_Grad_2D) {
   {
     tf::graph_context ctx;
 
-    B = A.pow(2);
-    C = B.pow(3);
+    B = tf::ops::pow(A, 2);
+    C = tf::ops::pow(B, 3);
 
     ctx.run();
 
