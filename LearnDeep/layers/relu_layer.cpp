@@ -6,6 +6,7 @@
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 #include <optimizers/optimizers.hpp>
+#include <api/ops.h>
 
 // Third party
 #include <absl/log/log.h>
@@ -53,7 +54,7 @@ Relu::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
     for (unsigned i = 0; i < training_inputs->getNoOfDimensions(); i++)
       input_dims.push_back(training_inputs->getDimensions()[i]);
 
-    this->training_output = training_inputs->relu();
+    this->training_output = tf::ops::relu(*training_inputs);
     this->training_outputs.push_back(&training_output);
 
   } else {
@@ -67,7 +68,7 @@ Relu::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
 std::vector<tf::tensor> Relu::calculate(std::vector<tf::tensor> inputs) {
   std::vector<tf::tensor> output;
   if (inputs.size() == 1) {
-    output.emplace_back(inputs[0].relu(false));
+    output.emplace_back(tf::ops::relu(inputs[0], false));
   }
   return output;
 }

@@ -61,10 +61,11 @@ void CategoricalCrossEntropy::forward(std::vector<tf::tensor *> inputs,
   this->loss_tensor_batch.tf_create(dims, training_input.dt_type);
   this->loss_tensor.tf_create(dims, training_input.dt_type);
 
-  this->log_value = training_input.log();
-  this->log_difference = this->log_value.mul(this->target_aliases[0]);
-  this->loss_tensor_batch = this->log_difference.scale(-1.0f);
-  this->loss_tensor = this->loss_tensor_batch.scale(
+  this->log_value = tf::ops::log(training_input);
+  this->log_difference = tf::ops::mul(this->log_value, this->target_aliases[0]);
+  this->loss_tensor_batch = tf::ops::scale(this->log_difference, -1.0f);
+  this->loss_tensor = tf::ops::scale(
+      this->loss_tensor_batch,
       1.0 / training_input
                  .getDimensions()[training_input.getNoOfDimensions() - 1]);
 }

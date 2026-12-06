@@ -6,6 +6,7 @@
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
 #include <optimizers/optimizers.hpp>
+#include <api/ops.h>
 
 // Third party
 #include <absl/log/log.h>
@@ -55,7 +56,7 @@ Softmax::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
     for (unsigned i = 0; i < training_inputs->getNoOfDimensions(); i++)
       input_dims.push_back(training_inputs->getDimensions()[i]);
 
-    this->training_output = training_inputs->softmax(this->axis);
+    this->training_output = tf::ops::softmax(*training_inputs, this->axis);
     this->training_outputs.push_back(&training_output);
 
   } else {
@@ -69,7 +70,7 @@ Softmax::forward(std::vector<const tf::tensor *> &input, unsigned batch_size) {
 std::vector<tf::tensor> Softmax::calculate(std::vector<tf::tensor> inputs) {
   std::vector<tf::tensor> output;
   if (inputs.size() == 1) {
-    output.emplace_back(inputs[0].softmax(this->axis, false));
+    output.emplace_back(tf::ops::softmax(inputs[0], this->axis, false));
   }
   return output;
 }

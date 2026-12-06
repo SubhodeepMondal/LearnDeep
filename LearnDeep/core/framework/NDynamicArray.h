@@ -30,16 +30,16 @@ public:
   Tensor(unsigned, const unsigned *, DataType, bool);
 
   // copy constructor.
-  Tensor(const Tensor<T> &ndarray);
+  Tensor(const Tensor<T> &other);
 
   // Copy assignment (deep copy).
-  Tensor<T> &operator=(const Tensor<T> &ndarray);
+  Tensor<T> &operator=(const Tensor<T> &other);
 
   // Move constructor (steal resources).
-  Tensor(Tensor<T> &&ndarray) noexcept;
+  Tensor(Tensor<T> &&other) noexcept;
 
   // Move assignment (steal resources).
-  Tensor<T> &operator=(Tensor<T> &&ndarray) noexcept;
+  Tensor<T> &operator=(Tensor<T> &&other) noexcept;
 
   ~Tensor();
 
