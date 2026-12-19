@@ -7,7 +7,6 @@
 // Library Headers
 #include "graph_framework.hpp"
 #include "graph_manager.hpp"
-#include <core/framework/MathLibrary.h>
 
 class GraphContext {
   Graph *graph;

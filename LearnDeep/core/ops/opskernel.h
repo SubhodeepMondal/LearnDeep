@@ -7,7 +7,8 @@
 #include <stdfloat>
 #include <vector>
 
-// Library Headers
+// LearnDeep Library Headers
+#include <api/ops_api.h>
 #include <core/graph/graph_framework.hpp>
 
 template <typename T> class Tensor;
@@ -22,57 +23,6 @@ typedef enum function_names {
   matrix_power,
   matrix_transpose,
 } function_names;
-
-class Ops {
-protected:
-  bool warning_handled = false;
-
-public:
-  virtual ~Ops() = 0;
-  virtual void compute() = 0;
-  virtual void initializeoutput(Tensor<std::float64_t> *) = 0;
-  virtual void initializeinputs(Tensor<std::float64_t> **input_a) = 0;
-  virtual Tensor<std::float64_t> *getoutput() = 0;
-  virtual std::vector<Tensor<std::float64_t> *> getinputs() = 0;
-
-  virtual void initializeAxis(const unsigned axis) {}
-  virtual void initializeExpoent(const unsigned exponent) {}
-  virtual void initializeScale(const std::float64_t scale) {}
-  virtual void initializeReductionDims(const unsigned n, const unsigned *arr) {}
-
-  virtual void addGradGraph(Graph *gradient_graph) {};
-  virtual Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
-    return NULL;
-  }
-  virtual Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) {
-    return NULL;
-  }
-  virtual std::vector<Tensor<std::float64_t> *>
-  getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
-    return grads;
-  }
-  virtual void printinputs() {}
-  virtual void printoutput() {}
-  virtual void autograd() {}
-  virtual void destory() {}
-
-  virtual void recursive_iterator(unsigned index, unsigned *dimension_arr,
-                                  // Tensor<std::float64_t> input_a,
-                                  Tensor<std::float64_t> input_b,
-                                  Tensor<std::float64_t> &output,
-                                  std::string function_name, unsigned *ui_arr,
-                                  std::float64_t *dl_arr,
-                                  Tensor<std::float64_t> *misc_arr);
-
-  virtual void recursive_sum(unsigned index, unsigned *dimension_arr,
-                             Tensor<std::float64_t> input_b,
-                             Tensor<std::float64_t> &output,
-                             unsigned reduction_dim,
-                             std::float64_t *temp_input);
-};
 
 class Opsmul : public Ops {
   bool isPreInitializationDone;

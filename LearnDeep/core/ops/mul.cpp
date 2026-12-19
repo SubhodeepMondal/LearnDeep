@@ -1,3 +1,4 @@
+#include <api/ops_api.h>
 #include <iterator>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
@@ -8,8 +9,12 @@
 #include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
 #include <core/ops/opskernel.h>
+
+REGISTER_OPS(tf::ops::type::mul,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsmul{};
+             });
 
 void Opsmul::compute() {
 

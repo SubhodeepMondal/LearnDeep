@@ -1,4 +1,5 @@
 #include "opskernel.h"
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
@@ -8,7 +9,11 @@
 #include "opskernel.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::scale,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsscale{};
+             });
 
 void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                   std::string function_name, unsigned *ui_arr,

@@ -179,8 +179,7 @@ struct trace : public callback {
   get_parameter_on_batch_end(const tf::layer::layer &layer_handle,
                              const std::string &trainable_parameter);
 
-  std::vector<std::float64_t>
-  get_scaler_loss_on_epoch_end(tf::loss::loss loss);
+  std::vector<std::float64_t> get_scaler_loss_on_epoch_end(tf::loss::loss loss);
   std::vector<std::vector<tf::tensor>>
   get_tensor_loss_on_epoch_end(tf::loss::loss loss,
                                std::string_view loss_parameter);
@@ -217,7 +216,7 @@ struct earlystopping : public callback {
             const std::string callback_name{name};                             \
             if (!tf::callback::registerBehavior(callback_name, __VA_ARGS__))   \
               throw std::runtime_error("Failed to register callback: " +       \
-                                       callback_name);                        \
+                                       callback_name);                         \
             return true;                                                       \
           }();                                                                 \
   } // namespace

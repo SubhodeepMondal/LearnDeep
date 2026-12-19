@@ -1,4 +1,6 @@
 #include "opskernel.h"
+#include <string>
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
@@ -10,12 +12,17 @@
 #include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
 #include <core/ops/opskernel.h>
 
 // standard Libery
 #include <algorithm>
 #include <unordered_set>
+
+REGISTER_OPS(tf::ops::type::reducesum,
+             [](const tf::ops::config &config) -> tf::ops::behavior * {
+               const bool *keep = config.getAs<bool>(std::string(tf::ops::parameter::keep_dims));
+               return new Opsreducesum(keep ? *keep : false);
+             });
 
 Opsreducesum::Opsreducesum(bool keep_dims) : keep_dims(keep_dims) {}
 

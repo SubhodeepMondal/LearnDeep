@@ -5,9 +5,14 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include <api/ops_api.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::softmax,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opssoftmax{};
+             });
 
 void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   if (!gradient_graph)

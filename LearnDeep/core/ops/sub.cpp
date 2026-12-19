@@ -5,10 +5,15 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include <api/ops_api.h>
 #include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::sub,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opssub{};
+             });
 
 void Opssub::addGradGraph(Graph *gradient_graph) {
   // .......... reverse mode autodiff graph .........

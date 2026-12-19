@@ -5,6 +5,7 @@
 set(COMBINED_RESORCES
     ops/add.cpp
     ops/div.cpp
+    ops/log.cpp
     ops/matmul.cpp
     ops/mul.cpp
     ops/opskernel.cpp
@@ -21,6 +22,10 @@ set(COMBINED_RESORCES
     ops/transpose.cpp
     ops/kernelmanager.cpp
     ops/kernelmanager.h
+    ops/ops_manager.hpp
+    ops/ops_manager.cpp
+    ops/ops_registry.hpp
+    ops/ops_registry.cpp
 
     graph/graph_context.hpp
     graph/graph_framework.hpp
@@ -31,8 +36,6 @@ set(COMBINED_RESORCES
     graph/graph_node.cpp
 
     framework/log_config.hpp
-    framework/MathLibrary.h
-    framework/MathLibrary.cpp
     framework/NDynamicArray.h
     framework/NDynamicArray.cpp
 
@@ -46,8 +49,7 @@ set(COMBINED_RESORCES
     utility/initializers.cpp
 )
 
-add_library(core SHARED ${COMBINED_RESORCES}
-    ops/log.cpp)
+add_library(core SHARED ${COMBINED_RESORCES})
 target_link_libraries(core PUBLIC OpenMP::OpenMP_CXX absl::log)
 target_include_directories(core PUBLIC ${CMAKE_SOURCE_DIR}/LearnDeep)
 target_include_directories(core SYSTEM PRIVATE ${CMAKE_BINARY_DIR}/_deps/abseil-src)
