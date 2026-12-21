@@ -11,7 +11,7 @@
 - [x] Phase 2 - Custom ops extension example + test
 - [x] Phase 3 - Cleanup / consistency
 - [x] Phase 4 - Raw-pointer ownership / exception-safety hardening
-- [ ] Phase 5 - Internal execution coordinator (dedupe orchestration)
+- [x] Phase 5 - Internal execution coordinator (dedupe orchestration)
 - [ ] Phase 6 - Config-driven op parameter initialization
 
 ## Completed phases
@@ -44,6 +44,12 @@
 - `ops_api.cpp` holds ops, outputs, and `mean` temporaries in `unique_ptr`s until explicit handoff; eager wrapper construction no longer leaks if it throws.
 - Graph handoff still uses the existing raw `Ops*` API: `release()` happens only after wiring succeeds.
 - Unit/custom ops tests updated for the new return type; custom CMake now discards stale cached framework library paths when the build directory changes.
+- Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
+
+### Phase 5 - Internal execution coordinator (done)
+- Added an internal `execute(execution_request&)` in `ops_api.cpp` covering creation, input/output binding, output allocation, eager/graph dispatch, node/edge wiring, and ownership handoff.
+- Migrated binary/unary wrappers, `matmul`, `pow`, `scale`, `softmax`, and `reducesum` to the coordinator; output-shape overrides and parameter binding remain request hooks.
+- `mean` remains composed: its intermediate tensor is graph-owned in graph mode and needs different lifetime handling than a returned public tensor.
 - Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
 
 ## Planned phases (architectural follow-up)
