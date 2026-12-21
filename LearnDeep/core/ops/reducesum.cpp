@@ -187,29 +187,6 @@ void Opsreducesum::initializeinputs(Tensor<std::float64_t> **inputs) {
       static_cast<unsigned>(this->reduction_dims.size());
 }
 
-void Opsreducesum::initializeReductionDims(const unsigned n,
-                                           const unsigned *arr) {
-  if (inputs.empty())
-    throw std::logic_error("reduction input must be initialized first");
-  if (n != 0 && arr == nullptr)
-    throw std::invalid_argument("reduction axes cannot be null");
-
-  reduction_dims.clear();
-  this->no_of_reduction_dim = n;
-
-  std::unordered_set<unsigned> seen_axes;
-  const unsigned rank = inputs[0]->getNoOfDimensions();
-  for (unsigned i = 0; i < n; i++) {
-    if (arr[i] >= rank)
-      throw std::invalid_argument("reduction axis is out of range");
-    if (!seen_axes.insert(arr[i]).second)
-      throw std::invalid_argument("reduction axes must be unique");
-    this->reduction_dims.push_back(arr[i]);
-  }
-
-  std::sort(this->reduction_dims.begin(), this->reduction_dims.end());
-}
-
 void Opsreducesum::initializeoutput(Tensor<std::float64_t> *output) {
   if (output == nullptr)
     throw std::invalid_argument("reduction output tensor cannot be null");

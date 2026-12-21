@@ -57,7 +57,8 @@
 - Added a single generic `behavior::configure(const config&)` hook; removed op-specific setters from the public base interface.
 - `pow`, `scale`, `softmax`, and `reducesum` registrations configure semantic parameters from config; API wrappers now pass exponent/scale/axis/reduction dims through config.
 - `mean` passes keep_dims + reduction axes and scale through config for its two composed ops.
-- Internal gradient-graph code uses concrete op types for its own setters; no base-interface growth for new parameters.
+- Internal gradient-graph code now configures `Opsreducesum` reduction dims, `Opspower` exponent, `Opssoftmax` axis, and `Opsscale` factor through `tf::ops::config`; the redundant `initializeReductionDims()`, `initializeExpoent()`, `initializeAxis()`, and `initializeScale()` setters and all their call sites were removed.
+- No class-specific parameter setters remain; `configure(const config&)` is the single hook and the base interface does not grow per parameter.
 - Added `OpsRegistryTest.BuiltInOpReadsSemanticConfig`.
 - Validation: build with `-j $(nproc)`, focused op/registry tests (24/24), custom suite (6/6), full non-benchmark suite (151/151). One earlier full run hit the pre-existing flaky `MathTest.MatrixSubtraction_GraphGradient_Test_6`; it passed 3/3 in isolation and the rerun was clean.
 

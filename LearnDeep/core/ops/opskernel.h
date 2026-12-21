@@ -278,7 +278,6 @@ public:
 
   void initializeinputs(Tensor<std::float64_t> **inputs);
 
-  void initializeExpoent(unsigned exponent) { this->exponent = exponent; }
   void configure(const tf::ops::config &config) override;
 
   void initializeoutput(Tensor<std::float64_t> *output);
@@ -335,7 +334,6 @@ public:
     return grads;
   }
   void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeReductionDims(const unsigned n, const unsigned *arr);
   void initializeoutput(Tensor<std::float64_t> *output);
   std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
   Tensor<std::float64_t> *getoutput() { return output; }
@@ -378,9 +376,6 @@ public:
   getAllOutgoingGradientTensors() override;
   void initializeinputs(Tensor<std::float64_t> **inputs) override;
   void configure(const tf::ops::config &config) override;
-  void initializeScale(const std::float64_t scale) {
-    this->scale_factor[0] = scale;
-  }
   void initializeoutput(Tensor<std::float64_t> *outputs) override;
 
   std::vector<Tensor<std::float64_t> *> getinputs() override { return inputs; }
@@ -563,7 +558,6 @@ public:
   }
   void initializeinputs(Tensor<std::float64_t> **inputs);
   void configure(const tf::ops::config &config) override;
-  void initializeAxis(const unsigned axis = 0) { this->axis = axis; }
   void initializeoutput(Tensor<std::float64_t> *output);
   std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
   Tensor<std::float64_t> *getoutput() { return output; }

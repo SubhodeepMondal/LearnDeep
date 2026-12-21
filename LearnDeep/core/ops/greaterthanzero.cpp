@@ -108,9 +108,12 @@ void Opsgreaterthanzero::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_power, temp_grad_tensors[0]);
 
   // graph setup for  n * x
+  tf::ops::config scale_cfg;
+  scale_cfg.set(std::string(tf::ops::parameter::scale),
+                static_cast<std::float64_t>(this->exponent));
   Opsscale *ops_scale = new Opsscale;
+  ops_scale->configure(scale_cfg);
   ops_scale->initializeinputs(&temp_grad_tensors[0]);
-  ops_scale->initializeScale(this->exponent);
   ops_scale->initializeoutput(temp_grad_tensors[1]);
 
   gradient_graph->addGradientNode(temp_grad_tensors[0]);

@@ -137,11 +137,14 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   }
 
   // graph setup for d/dx[i] * z'
+  tf::ops::config scale_cfg;
+  scale_cfg.set(std::string(tf::ops::parameter::scale),
+                static_cast<std::float64_t>(this->scale_factor[0]));
   Opsscale *ops_scale = new Opsscale();
+  ops_scale->configure(scale_cfg);
 
   // input initialization
   ops_scale->initializeinputs(&this->incoming_gradient);
-  ops_scale->initializeScale(this->scale_factor[0]);
   gradient_graph->addGradientNode(ops_scale);
   gradient_graph->addGradientNode(this->incoming_gradient);
   gradient_graph->addGradientEdge(this->incoming_gradient, ops_scale);

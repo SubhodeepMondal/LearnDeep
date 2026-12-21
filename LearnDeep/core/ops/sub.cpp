@@ -107,10 +107,12 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
     // for second input we need to calculate broadcast dimentions and then do a
     // reduction sum then push the incoming gradient to previous layer.
     Tensor<std::float64_t> *reduction_result = new Tensor<std::float64_t>();
+    tf::ops::config reduction_cfg;
+    reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                      this->broadCastAxies);
     Opsreducesum *opsreducesum = new Opsreducesum();
+    opsreducesum->configure(reduction_cfg);
     opsreducesum->initializeinputs(&this->incoming_gradient);
-    opsreducesum->initializeReductionDims(this->broadCastAxies.size(),
-                                          this->broadCastAxies.data());
     opsreducesum->initializeoutput(reduction_result);
 
     Tensor<std::float64_t> *tensor_negative_ones =

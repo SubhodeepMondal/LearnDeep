@@ -103,11 +103,14 @@ void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_mul, mul_output);
 
   // reduce sum
+  tf::ops::config reduction_cfg;
+  reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                    std::vector<unsigned>{this->axis});
   Opsreducesum *ops_reduce_sum = new Opsreducesum(true);
   Tensor<std::float64_t> *reduce_output = new Tensor(*this->inputs[0]);
 
+  ops_reduce_sum->configure(reduction_cfg);
   ops_reduce_sum->initializeinputs(&mul_output);
-  ops_reduce_sum->initializeReductionDims(1, &this->axis);
   ops_reduce_sum->initializeoutput(reduce_output);
 
   gradient_graph->addGradientNode(mul_output);

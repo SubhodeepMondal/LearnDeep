@@ -118,9 +118,11 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
 
   // graph setup for calculating derivation temp_grad_tensorsf power
   // operations graph setup for x ^ (n-1)
+  tf::ops::config power_cfg;
+  power_cfg.set(std::string(tf::ops::parameter::exponent), this->exponent - 1);
   Opspower *ops_power = new Opspower();
+  ops_power->configure(power_cfg);
   ops_power->initializeinputs(this->inputs.data());
-  ops_power->initializeExpoent(this->exponent - 1);
   ops_power->initializeoutput(temp_grad_tensors[0]);
 
   gradient_graph->addGradientNode(this->inputs[0]);
@@ -131,9 +133,12 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_power, temp_grad_tensors[0]);
 
   // graph setup for  n * x
+  tf::ops::config scale_cfg;
+  scale_cfg.set(std::string(tf::ops::parameter::scale),
+                static_cast<std::float64_t>(this->exponent));
   Opsscale *ops_scale = new Opsscale();
+  ops_scale->configure(scale_cfg);
   ops_scale->initializeinputs(&temp_grad_tensors[0]);
-  ops_scale->initializeScale(this->exponent);
   ops_scale->initializeoutput(temp_grad_tensors[1]);
 
   gradient_graph->addGradientNode(temp_grad_tensors[0]);
