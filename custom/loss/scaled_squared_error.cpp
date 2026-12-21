@@ -1,5 +1,7 @@
 #include "scaled_squared_error.hpp"
 
+#include <api/ops_api.h>
+
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -85,15 +87,15 @@ void ScaledSquaredError::forward(std::vector<tf::tensor *> inputs,
   this->differences.tf_create(dims, training_input.dt_type);
   this->loss_tensor.tf_create({1}, training_input.dt_type);
 
-  this->differences = training_input.sub(this->target_tensors[0]);
-  this->loss_tensor_batch = this->differences.pow(2);
+  this->differences = tf::ops::sub(training_input, this->target_tensors[0]);
+  this->loss_tensor_batch = tf::ops::pow(this->differences, 2);
 
   this->loss_reduction_intermediates.clear();
   this->loss_reduction_intermediates.push_back(
-      this->loss_tensor_batch.mean(feature_dimension_count));
+      tf::ops::mean(this->loss_tensor_batch, feature_dimension_count));
 
   for (unsigned i = 0; i < feature_dimension_count; ++i) {
-    tf::tensor reduced = this->loss_reduction_intermediates.back().mean(0);
+    tf::tensor reduced = tf::ops::mean(this->loss_reduction_intermediates.back(), 0);
     if (i + 1 == feature_dimension_count)
       this->loss_tensor = std::move(reduced);
     else
@@ -103,7 +105,7 @@ void ScaledSquaredError::forward(std::vector<tf::tensor *> inputs,
     this->loss_tensor =
         std::move(this->loss_reduction_intermediates.back());
 
-  this->scaled_loss_tensor = this->loss_tensor.scale(this->scale_);
+  this->scaled_loss_tensor = tf::ops::scale(this->loss_tensor, this->scale_);
 }
 
 void ScaledSquaredError::backward() {
@@ -136,13 +138,14 @@ ScaledSquaredError::calculate(std::vector<tf::tensor> &predicted_output,
       predicted_output.size() != target_output.size())
     return std::numeric_limits<std::float64_t>::max();
 
-  tf::tensor differences = predicted_output[0].sub(target_output[0], false);
-  tf::tensor squared = differences.pow(2, false);
+  tf::tensor differences =
+      tf::ops::sub(predicted_output[0], target_output[0], false);
+  tf::tensor squared = tf::ops::pow(differences, 2, false);
 
   const unsigned dimension_count = predicted_output[0].getNoOfDimensions();
   for (unsigned i = 0; i < dimension_count; ++i) {
     const unsigned axis = (i == 0) ? dimension_count - 1 : 0;
-    squared = squared.mean(axis, false);
+    squared = tf::ops::mean(squared, axis, false);
   }
 
   this->prev_loss_value = squared.getData()[0] * this->scale_;

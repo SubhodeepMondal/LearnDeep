@@ -82,6 +82,18 @@ if(CUSTOM_CALLBACK_SOURCES)
   target_link_libraries(custom_callback PRIVATE ${LD_FRAMEWORK_LIBRARIES})
 endif()
 
+# ---------------------------------------------------------------------------
+# ops/ -- self-registering custom ops plugin
+# ---------------------------------------------------------------------------
+file(GLOB CUSTOM_OPS_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/ops/*.cpp")
+
+if(CUSTOM_OPS_SOURCES)
+  add_library(custom_ops SHARED ${CUSTOM_OPS_SOURCES})
+  target_include_directories(custom_ops PRIVATE "${LD_FRAMEWORK_INCLUDE_DIR}")
+  target_link_libraries(custom_ops PRIVATE ${LD_FRAMEWORK_LIBRARIES})
+endif()
+
 # optimizer/ -- a future experiment area can be added the same way, without
 # touching the framework CMake files.
 
@@ -110,6 +122,9 @@ foreach(test_source IN LISTS CUSTOM_TEST_SOURCES)
   endif()
   if(TARGET custom_callback)
     target_link_libraries(${test_name} PRIVATE custom_callback)
+  endif()
+  if(TARGET custom_ops)
+    target_link_libraries(${test_name} PRIVATE custom_ops)
   endif()
 
   add_test(NAME ${test_name} COMMAND ${test_name})
