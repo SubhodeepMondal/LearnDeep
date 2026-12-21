@@ -2,6 +2,7 @@
 
 #include <absl/log/log.h>
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -17,8 +18,9 @@ bool OpsManager::registerBehavior(std::string_view name,
   return ops_registry_.registerOps(std::string(name), std::move(factory));
 }
 
-tf::ops::behavior *OpsManager::createBehavior(std::string_view name,
-                                              const tf::ops::config &config) {
+std::unique_ptr<tf::ops::behavior>
+OpsManager::createBehavior(std::string_view name,
+                           const tf::ops::config &config) {
   const std::string type_name(name);
 
   OpsRegistry::OpsFactory factory;
@@ -33,7 +35,7 @@ tf::ops::behavior *OpsManager::createBehavior(std::string_view name,
   }
 
   // Factory code is user-provided, so it must not run under mutex_.
-  tf::ops::behavior *created = factory(config);
+  std::unique_ptr<tf::ops::behavior> created(factory(config));
   if (!created) {
     LOG(ERROR) << "Factory for ops '" << type_name << "' returned no ops.\n";
     return nullptr;

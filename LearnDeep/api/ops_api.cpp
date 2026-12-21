@@ -2,6 +2,7 @@
 #include <api/tensor.h>
 
 #include <algorithm>
+#include <memory>
 
 #include <absl/log/log.h>
 #include <core/framework/NDynamicArray.h>
@@ -10,6 +11,20 @@
 
 namespace tf {
 namespace ops {
+
+namespace {
+
+using owned_tensor = std::unique_ptr<Tensor<std::float64_t>>;
+
+// Builds the public tensor wrapper before dropping the local owning pointer,
+// so a throwing wrapper construction cannot leak an eager output tensor.
+tf::tensor take_eager_output(DataType dt_type, owned_tensor &out) {
+  tf::tensor result(dt_type, out.get());
+  out.release();
+  return result;
+}
+
+} // namespace
 
 bool registerBehavior(std::string_view name, behavior_factory factory) {
   return OpsManager::instance().registerBehavior(name, factory);
@@ -45,32 +60,35 @@ static tf::tensor run_binary(std::string_view type_name, const tf::tensor &a,
   if (!is_float64(a, op_name))
     return output;
 
-  behavior *op = OpsManager::instance().createBehavior(type_name, cfg);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type_name, cfg);
   if (!op)
     return output;
 
   Tensor<std::float64_t> *inputs[2] = {a.getPtr(), b.getPtr()};
-  auto *out =
-      new Tensor<std::float64_t>(a.getPtr()->getNoOfDimensions(),
-                                 a.getPtr()->getDimensions(), a.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(a.getPtr()->getNoOfDimensions(),
+                                               a.getPtr()->getDimensions(),
+                                               a.dt_type);
   op->initializeinputs(inputs);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
     g->addNode(inputs[1]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addEdge(inputs[1], op);
-    g->addNode(out);
-    g->addEdge(op, out);
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addEdge(inputs[1], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    output = tf::tensor(a.dt_type, out.release());
   } else {
     op->compute();
-    delete op;
+    output = take_eager_output(a.dt_type, out);
   }
 
-  output = tf::tensor(a.dt_type, out);
   return output;
 }
 
@@ -83,30 +101,33 @@ static tf::tensor run_unary(std::string_view type_name, const tf::tensor &input,
   if (!is_float64(input, op_name))
     return output;
 
-  behavior *op = OpsManager::instance().createBehavior(type_name, cfg);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type_name, cfg);
   if (!op)
     return output;
 
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
-  auto *out = new Tensor<std::float64_t>(
-      out_n_dims ? out_n_dims : input.getPtr()->getNoOfDimensions(),
-      out_dims ? out_dims : input.getPtr()->getDimensions(), input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(
+          out_n_dims ? out_n_dims : input.getPtr()->getNoOfDimensions(),
+          out_dims ? out_dims : input.getPtr()->getDimensions(), input.dt_type);
   op->initializeinputs(inputs);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addNode(out);
-    g->addEdge(op, out);
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    output = tf::tensor(input.dt_type, out.release());
   } else {
     op->compute();
-    delete op;
+    output = take_eager_output(input.dt_type, out);
   }
 
-  output = tf::tensor(input.dt_type, out);
   return output;
 }
 
@@ -155,28 +176,31 @@ tf::tensor matmul(const tf::tensor &a, const tf::tensor &b, bool graph_flag) {
     }
   }
 
-  behavior *op = OpsManager::instance().createBehavior(type::matmul);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type::matmul);
   if (!op)
     return output;
   Tensor<std::float64_t> *inputs[2] = {a.getPtr(), b.getPtr()};
-  auto *out = new Tensor<std::float64_t>(nDim, out_dim.data(), a.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(nDim, out_dim.data(), a.dt_type);
   op->initializeinputs(inputs);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
     g->addNode(inputs[1]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addEdge(inputs[1], op);
-    g->addNode(out);
-    g->addEdge(op, out);
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addEdge(inputs[1], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    output = tf::tensor(a.dt_type, out.release());
   } else {
     op->compute();
-    delete op;
+    output = take_eager_output(a.dt_type, out);
   }
-  output = tf::tensor(a.dt_type, out);
   return output;
 }
 
@@ -221,100 +245,106 @@ tf::tensor pow(const tf::tensor &input, unsigned exponent, bool graph_flag) {
     return {};
   // Fast paths avoid constructing an op for trivial exponents.
   if (exponent == 0) {
-    auto *out = new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions(),
-                                           input.getPtr()->getDimensions(),
-                                           input.dt_type);
+    owned_tensor out = std::make_unique<Tensor<std::float64_t>>(
+        input.getPtr()->getNoOfDimensions(), input.getPtr()->getDimensions(),
+        input.dt_type);
     out->initData(static_cast<std::float64_t>(1));
-    return tf::tensor(input.dt_type, out);
+    return take_eager_output(input.dt_type, out);
   }
   if (exponent == 1) {
-    auto *out = new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions(),
-                                           input.getPtr()->getDimensions(),
-                                           input.dt_type);
+    owned_tensor out = std::make_unique<Tensor<std::float64_t>>(
+        input.getPtr()->getNoOfDimensions(), input.getPtr()->getDimensions(),
+        input.dt_type);
     out->initData(input.getPtr()->getData());
-    return tf::tensor(input.dt_type, out);
+    return take_eager_output(input.dt_type, out);
   }
 
-  behavior *op = OpsManager::instance().createBehavior(type::pow);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type::pow);
   if (!op)
     return {};
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
-  auto *out =
-      new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions(),
-                                 input.getPtr()->getDimensions(), input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(input.getPtr()->getNoOfDimensions(),
+                                               input.getPtr()->getDimensions(),
+                                               input.dt_type);
   op->initializeinputs(inputs);
   op->initializeExpoent(exponent);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addNode(out);
-    g->addEdge(op, out);
-  } else {
-    op->compute();
-    delete op;
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    return tf::tensor(input.dt_type, out.release());
   }
-  return tf::tensor(input.dt_type, out);
+  op->compute();
+  return take_eager_output(input.dt_type, out);
 }
 
 tf::tensor scale(const tf::tensor &input, std::float64_t scaleFactor,
                  bool graph_flag) {
   if (!is_float64(input, "scale"))
     return {};
-  behavior *op = OpsManager::instance().createBehavior(type::scale);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type::scale);
   if (!op)
     return {};
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
-  auto *out =
-      new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions(),
-                                 input.getPtr()->getDimensions(), input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(input.getPtr()->getNoOfDimensions(),
+                                               input.getPtr()->getDimensions(),
+                                               input.dt_type);
   op->initializeinputs(inputs);
   op->initializeScale(scaleFactor);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addNode(out);
-    g->addEdge(op, out);
-  } else {
-    op->compute();
-    delete op;
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    return tf::tensor(input.dt_type, out.release());
   }
-  return tf::tensor(input.dt_type, out);
+  op->compute();
+  return take_eager_output(input.dt_type, out);
 }
 
 tf::tensor softmax(const tf::tensor &input, unsigned axis, bool graph_flag) {
   if (!is_float64(input, "softmax"))
     return {};
-  behavior *op = OpsManager::instance().createBehavior(type::softmax);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type::softmax);
   if (!op)
     return {};
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
-  auto *out =
-      new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions(),
-                                 input.getPtr()->getDimensions(), input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(input.getPtr()->getNoOfDimensions(),
+                                               input.getPtr()->getDimensions(),
+                                               input.dt_type);
   op->initializeinputs(inputs);
   op->initializeAxis(axis);
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addNode(out);
-    g->addEdge(op, out);
-  } else {
-    op->compute();
-    delete op;
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    return tf::tensor(input.dt_type, out.release());
   }
-  return tf::tensor(input.dt_type, out);
+  op->compute();
+  return take_eager_output(input.dt_type, out);
 }
 
 tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
@@ -323,63 +353,62 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
 
   config reduce_cfg;
   reduce_cfg.set(std::string(parameter::keep_dims), true);
-  behavior *opsreducesum =
+  std::unique_ptr<behavior> opsreducesum =
       OpsManager::instance().createBehavior(type::reducesum, reduce_cfg);
-  behavior *opsscale = OpsManager::instance().createBehavior(type::scale);
-  if (!opsreducesum || !opsscale) {
-    delete opsreducesum;
-    delete opsscale;
+  std::unique_ptr<behavior> opsscale =
+      OpsManager::instance().createBehavior(type::scale);
+  if (!opsreducesum || !opsscale)
     return {};
-  }
 
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
-  Tensor<std::float64_t> *temp_reducesum = nullptr;
+  owned_tensor temp_reducesum;
   if (input.getPtr()->getNoOfDimensions() - 1 <= 0) {
     unsigned arr[1] = {1};
-    temp_reducesum = new Tensor<std::float64_t>(1, arr, input.dt_type);
+    temp_reducesum = std::make_unique<Tensor<std::float64_t>>(1, arr, input.dt_type);
   } else {
-    temp_reducesum = new Tensor<std::float64_t>(input.getPtr()->getNoOfDimensions() - 1,
-                                                input.getPtr()->getDimensions(),
-                                                input.dt_type);
+    temp_reducesum = std::make_unique<Tensor<std::float64_t>>(
+        input.getPtr()->getNoOfDimensions() - 1,
+        input.getPtr()->getDimensions(), input.dt_type);
   }
 
   unsigned dims[1] = {dim};
   opsreducesum->initializeinputs(inputs);
   opsreducesum->initializeReductionDims(1, dims);
-  opsreducesum->initializeoutput(temp_reducesum);
+  opsreducesum->initializeoutput(temp_reducesum.get());
 
-  auto *out = new Tensor<std::float64_t>(temp_reducesum->getNoOfDimensions(),
-                                          temp_reducesum->getDimensions(),
-                                          input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(temp_reducesum->getNoOfDimensions(),
+                                               temp_reducesum->getDimensions(),
+                                               input.dt_type);
   const std::float64_t scale_factor =
       1.0 / static_cast<std::float64_t>(input.getPtr()->getDimensions()[dim]);
-  Tensor<std::float64_t> *temp_inputs[1] = {temp_reducesum};
+  Tensor<std::float64_t> *temp_inputs[1] = {temp_reducesum.get()};
   opsscale->initializeinputs(temp_inputs);
   opsscale->initializeScale(scale_factor);
-  opsscale->initializeoutput(out);
+  opsscale->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(opsreducesum);
-    g->addEdge(inputs[0], opsreducesum);
-    g->addNode(temp_reducesum);
-    g->addEdge(opsreducesum, temp_reducesum);
+    g->addNode(opsreducesum.get());
+    g->addEdge(inputs[0], opsreducesum.get());
+    g->addNode(temp_reducesum.get());
+    g->addEdge(opsreducesum.get(), temp_reducesum.get());
 
-    g->addNode(temp_reducesum);
-    g->addNode(opsscale);
-    g->addEdge(temp_reducesum, opsscale);
-    g->addNode(out);
-    g->addEdge(opsscale, out);
-  } else {
-    opsreducesum->compute();
-    opsscale->compute();
-    delete temp_reducesum;
-    delete opsreducesum;
-    delete opsscale;
+    g->addNode(temp_reducesum.get());
+    g->addNode(opsscale.get());
+    g->addEdge(temp_reducesum.get(), opsscale.get());
+    g->addNode(out.get());
+    g->addEdge(opsscale.get(), out.get());
+    opsreducesum.release();
+    opsscale.release();
+    temp_reducesum.release();
+    return tf::tensor(input.dt_type, out.release());
   }
 
-  return tf::tensor(input.dt_type, out);
+  opsreducesum->compute();
+  opsscale->compute();
+  return take_eager_output(input.dt_type, out);
 }
 
 tf::tensor reducesum(const tf::tensor &input, std::vector<unsigned> axis,
@@ -396,7 +425,8 @@ tf::tensor reducesum(const tf::tensor &input, std::vector<unsigned> axis,
 
   config cfg;
   cfg.set(std::string(parameter::keep_dims), keep_dims);
-  behavior *op = OpsManager::instance().createBehavior(type::reducesum, cfg);
+  std::unique_ptr<behavior> op =
+      OpsManager::instance().createBehavior(type::reducesum, cfg);
   if (!op)
     return {};
 
@@ -405,25 +435,25 @@ tf::tensor reducesum(const tf::tensor &input, std::vector<unsigned> axis,
   // based on keep_dims and the reduction axes.
   const unsigned out_n = input.getPtr()->getNoOfDimensions() -
                          static_cast<unsigned>(axis.size());
-  auto *out = new Tensor<std::float64_t>(out_n,
-                                         input.getPtr()->getDimensions(),
-                                         input.dt_type);
+  owned_tensor out =
+      std::make_unique<Tensor<std::float64_t>>(
+          out_n, input.getPtr()->getDimensions(), input.dt_type);
   op->initializeinputs(inputs);
   op->initializeReductionDims(static_cast<unsigned>(axis.size()), axis.data());
-  op->initializeoutput(out);
+  op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && graph_flag) {
     g->addNode(inputs[0]);
-    g->addNode(op);
-    g->addEdge(inputs[0], op);
-    g->addNode(out);
-    g->addEdge(op, out);
-  } else {
-    op->compute();
-    delete op;
+    g->addNode(op.get());
+    g->addEdge(inputs[0], op.get());
+    g->addNode(out.get());
+    g->addEdge(op.get(), out.get());
+    op.release();
+    return tf::tensor(input.dt_type, out.release());
   }
-  return tf::tensor(input.dt_type, out);
+  op->compute();
+  return take_eager_output(input.dt_type, out);
 }
 
 } // namespace ops

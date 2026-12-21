@@ -6,7 +6,7 @@ is configured separately, after the framework has been built:
 ```bash
 cmake -S custom -B build/custom \
   -DLD_FRAMEWORK_ROOT=/path/to/LearnDeep \
-  -DLD_FRAMEWORK_BUILD_DIR=/path/to/LearnDeep/build/debug
+  -DLD_FRAMEWORK_BUILD_DIR=/path/to/LearnDeep/build
 cmake --build build/custom
 ctest --test-dir build/custom --output-on-failure
 ```
@@ -90,11 +90,12 @@ uses the equivalent `ld_custom_callbacks_load()` anchor, and
 
 `REGISTER_OPS` in a custom ops source creates a static initializer that calls
 `tf::ops::registerBehavior(...)` (backed by `OpsManager`/`OpsRegistry`) when the
-plugin is loaded. The factory returns raw `tf::ops::behavior *` ownership;
-graph/runtime code owns and deletes created ops (eager paths delete after
-`compute()`, graph mode deletes on graph release). There is no public
-op-by-name dispatch handle yet (unlike layer/loss/callback handles), so custom
-ops tests currently create ops through `OpsManager`/`tf::ops::registerBehavior`.
+plugin is loaded. Factories return raw `tf::ops::behavior *`, but
+`OpsManager::createBehavior()` wraps that in `std::unique_ptr` so callers cannot
+leak an op on an error path. Ownership is handed to the graph only after wiring
+succeeds; eager paths release the op automatically after `compute()`. There is
+still no public op-by-name dispatch handle yet (unlike layer/loss/callback
+handles), so custom ops tests create ops through `OpsManager`.
 
 ## Limitations of the "libraries + public header only" boundary
 

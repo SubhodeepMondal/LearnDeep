@@ -48,8 +48,7 @@ TEST(OpsRegistryTest, ContainsBuiltInOps) {
                                 tf::ops::type::sigmoid, tf::ops::type::sqrt,
                                 tf::ops::type::softmax, tf::ops::type::log,
                                 tf::ops::type::reducesum}) {
-    std::unique_ptr<tf::ops::behavior> op(
-        OpsManager::instance().createBehavior(type));
+    auto op = OpsManager::instance().createBehavior(type);
     EXPECT_NE(op, nullptr) << type;
   }
 }
@@ -64,8 +63,7 @@ TEST(OpsRegistryTest, DuplicateRegistrationIsRejected) {
   EXPECT_TRUE(tf::ops::registerBehavior(name, factory));
   EXPECT_FALSE(tf::ops::registerBehavior(name, factory));
 
-  std::unique_ptr<tf::ops::behavior> op(
-      OpsManager::instance().createBehavior(name));
+  auto op = OpsManager::instance().createBehavior(name);
   ASSERT_NE(op, nullptr);
   EXPECT_EQ(dynamic_cast<passthrough_ops *>(op.get())->tag(), "duplicate");
 }
@@ -81,8 +79,7 @@ TEST(OpsRegistryTest, FactoryReceivesConfig) {
   tf::ops::config config;
   config.set("tag", std::string{"from_config"});
 
-  std::unique_ptr<tf::ops::behavior> op(
-      OpsManager::instance().createBehavior(name, config));
+  auto op = OpsManager::instance().createBehavior(name, config);
   ASSERT_NE(op, nullptr);
   auto *custom = dynamic_cast<passthrough_ops *>(op.get());
   ASSERT_NE(custom, nullptr);
@@ -90,6 +87,5 @@ TEST(OpsRegistryTest, FactoryReceivesConfig) {
 }
 
 TEST(OpsRegistryTest, UnknownOpsReturnsNull) {
-  EXPECT_EQ(OpsManager::instance().createBehavior("not_a_registered_op"),
-            nullptr);
+  EXPECT_FALSE(OpsManager::instance().createBehavior("not_a_registered_op"));
 }

@@ -37,11 +37,10 @@ void check_near(double actual, double expected, double tolerance,
 int main() {
   ld_custom_ops_load();
 
-  std::unique_ptr<tf::ops::behavior> op(
-      OpsManager::instance().createBehavior("custom_negative"));
+  auto op = OpsManager::instance().createBehavior("custom_negative");
+  auto unknown = OpsManager::instance().createBehavior("no_such_custom_op");
   check(op != nullptr, "out-of-tree ops was registered and created");
-  check(OpsManager::instance().createBehavior("no_such_custom_op") == nullptr,
-        "unknown op yields null");
+  check(unknown == nullptr, "unknown op yields null");
 
   if (!op)
     return 1;

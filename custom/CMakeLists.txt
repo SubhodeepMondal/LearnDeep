@@ -10,10 +10,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # that). See README.md for the current limitations of that boundary.
 set(LD_FRAMEWORK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH
     "Root of the LearnDeep source tree")
-set(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_ROOT}/build/debug" CACHE PATH
+set(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_ROOT}/build" CACHE PATH
     "Directory containing the built framework libraries")
 get_filename_component(LD_FRAMEWORK_ROOT "${LD_FRAMEWORK_ROOT}" ABSOLUTE)
 get_filename_component(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_BUILD_DIR}" ABSOLUTE)
+
+# find_library() caches its result. Drop stale paths when the caller points us
+# at a different framework build tree (e.g. build/debug -> build).
+if(NOT DEFINED LD_CUSTOM_LAST_BUILD_DIR OR
+   NOT "${LD_CUSTOM_LAST_BUILD_DIR}" STREQUAL "${LD_FRAMEWORK_BUILD_DIR}")
+  foreach(library_var IN ITEMS LD_TENSOR_API_LIBRARY LD_LAYER_LIBRARY
+                               LD_CORE_LIBRARY LD_LOSS_LIBRARY
+                               LD_CALLBACK_LIBRARY)
+    unset(${library_var} CACHE)
+  endforeach()
+  set(LD_CUSTOM_LAST_BUILD_DIR "${LD_FRAMEWORK_BUILD_DIR}" CACHE INTERNAL
+      "Framework build directory used for cached library lookups" FORCE)
+endif()
 
 # The public header tree. <api/tensor.h> resolves here, and it transitively
 # includes the core/loss/optimizer headers it needs.

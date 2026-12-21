@@ -10,7 +10,7 @@
 - [x] Phase 1 - Validation of committed refactor
 - [x] Phase 2 - Custom ops extension example + test
 - [x] Phase 3 - Cleanup / consistency
-- [ ] Phase 4 - Raw-pointer ownership / exception-safety hardening
+- [x] Phase 4 - Raw-pointer ownership / exception-safety hardening
 - [ ] Phase 5 - Internal execution coordinator (dedupe orchestration)
 - [ ] Phase 6 - Config-driven op parameter initialization
 
@@ -38,6 +38,13 @@
 ### Phase 3 - Cleanup / consistency (done)
 - Deduped repeated `opskernel.h` includes in op implementations.
 - Build + unit tests passed (no benchmark).
+
+### Phase 4 - Raw-pointer ownership / exception-safety hardening (done)
+- `OpsManager::createBehavior()` returns `std::unique_ptr<tf::ops::behavior>`; factories keep the raw-pointer contract and are wrapped at the manager boundary.
+- `ops_api.cpp` holds ops, outputs, and `mean` temporaries in `unique_ptr`s until explicit handoff; eager wrapper construction no longer leaks if it throws.
+- Graph handoff still uses the existing raw `Ops*` API: `release()` happens only after wiring succeeds.
+- Unit/custom ops tests updated for the new return type; custom CMake now discards stale cached framework library paths when the build directory changes.
+- Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
 
 ## Planned phases (architectural follow-up)
 
