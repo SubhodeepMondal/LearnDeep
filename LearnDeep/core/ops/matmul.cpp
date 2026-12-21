@@ -6,7 +6,6 @@
 
 // Library Headers
 #include "kernelmanager.h"
-#include "opskernel.h"
 #include <absl/log/log.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>

@@ -12,7 +12,6 @@
 #include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/ops/opskernel.h>
 
 // standard Libery
 #include <algorithm>
