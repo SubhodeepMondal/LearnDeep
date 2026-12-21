@@ -140,7 +140,7 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
     }
 
     if (!singleton_axes.empty()) {
-      Ops *reduce_keep_dims = new Opsreducesum(true);
+      Opsreducesum *reduce_keep_dims = new Opsreducesum(true);
       reduce_keep_dims->initializeinputs(&input_gradient);
       reduce_keep_dims->initializeReductionDims(singleton_axes.size(),
                                                 singleton_axes.data());
@@ -160,7 +160,7 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       for (unsigned axis = input_rank; axis < output_rank; ++axis)
         trailing_axes.push_back(axis);
 
-      Ops *reduce_trailing_dims = new Opsreducesum();
+      Opsreducesum *reduce_trailing_dims = new Opsreducesum();
       reduce_trailing_dims->initializeinputs(&input_gradient);
       reduce_trailing_dims->initializeReductionDims(trailing_axes.size(),
                                                     trailing_axes.data());

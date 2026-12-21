@@ -10,9 +10,17 @@
 #include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::softmax,
-             [](const tf::ops::config &) -> tf::ops::behavior * {
-               return new Opssoftmax{};
+             [](const tf::ops::config &config) -> tf::ops::behavior * {
+               tf::ops::behavior *op = new Opssoftmax{};
+               op->configure(config);
+               return op;
              });
+
+void Opssoftmax::configure(const tf::ops::config &config) {
+  const unsigned *value =
+      config.getAs<unsigned>(std::string(tf::ops::parameter::axis));
+  this->axis = value ? *value : 0;
+}
 
 void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   if (!gradient_graph)
@@ -95,7 +103,7 @@ void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_mul, mul_output);
 
   // reduce sum
-  Ops *ops_reduce_sum = new Opsreducesum(true);
+  Opsreducesum *ops_reduce_sum = new Opsreducesum(true);
   Tensor<std::float64_t> *reduce_output = new Tensor(*this->inputs[0]);
 
   ops_reduce_sum->initializeinputs(&mul_output);

@@ -96,9 +96,8 @@ void Opsgreaterthanzero::addGradGraph(Graph *gradient_graph) {
 
   // graph setup for calculating derivation temp_grad_tensorsf power
   // operations graph setup for x ^ (n-1)
-  Ops *ops_power = new Opsgreaterthanzero;
+  Opsgreaterthanzero *ops_power = new Opsgreaterthanzero;
   ops_power->initializeinputs(this->inputs.data());
-  ops_power->initializeExpoent(this->exponent - 1);
   ops_power->initializeoutput(temp_grad_tensors[0]);
 
   gradient_graph->addGradientNode(this->inputs[0]);
@@ -109,7 +108,7 @@ void Opsgreaterthanzero::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_power, temp_grad_tensors[0]);
 
   // graph setup for  n * x
-  Ops *ops_scale = new Opsscale;
+  Opsscale *ops_scale = new Opsscale;
   ops_scale->initializeinputs(&temp_grad_tensors[0]);
   ops_scale->initializeScale(this->exponent);
   ops_scale->initializeoutput(temp_grad_tensors[1]);

@@ -10,9 +10,18 @@
 #include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::scale,
-             [](const tf::ops::config &) -> tf::ops::behavior * {
-               return new Opsscale{};
+             [](const tf::ops::config &config) -> tf::ops::behavior * {
+               tf::ops::behavior *op = new Opsscale{};
+               op->configure(config);
+               return op;
              });
+
+void Opsscale::configure(const tf::ops::config &config) {
+  const double *value =
+      config.getAs<double>(std::string(tf::ops::parameter::scale));
+  if (value)
+    this->scale_factor[0] = *value;
+}
 
 void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                   std::string function_name, unsigned *ui_arr,
@@ -128,7 +137,7 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   }
 
   // graph setup for d/dx[i] * z'
-  Ops *ops_scale = new Opsscale();
+  Opsscale *ops_scale = new Opsscale();
 
   // input initialization
   ops_scale->initializeinputs(&this->incoming_gradient);

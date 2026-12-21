@@ -19,11 +19,27 @@
 
 REGISTER_OPS(tf::ops::type::reducesum,
              [](const tf::ops::config &config) -> tf::ops::behavior * {
-               const bool *keep = config.getAs<bool>(std::string(tf::ops::parameter::keep_dims));
-               return new Opsreducesum(keep ? *keep : false);
+               tf::ops::behavior *op = new Opsreducesum{};
+               op->configure(config);
+               return op;
              });
 
 Opsreducesum::Opsreducesum(bool keep_dims) : keep_dims(keep_dims) {}
+
+void Opsreducesum::configure(const tf::ops::config &config) {
+  if (const bool *keep =
+          config.getAs<bool>(std::string(tf::ops::parameter::keep_dims)))
+    this->keep_dims = *keep;
+
+  const std::vector<unsigned> *axes = config.getAs<std::vector<unsigned>>(
+      std::string(tf::ops::parameter::reduction_dims));
+  if (axes) {
+    this->reduction_dims = *axes;
+    std::sort(this->reduction_dims.begin(), this->reduction_dims.end());
+    this->no_of_reduction_dim =
+        static_cast<unsigned>(this->reduction_dims.size());
+  }
+}
 
 Opsreducesum::~Opsreducesum() {
   if (this->arr)
@@ -156,6 +172,19 @@ void Opsreducesum::initializeinputs(Tensor<std::float64_t> **inputs) {
   if (inputs == nullptr || inputs[0] == nullptr)
     throw std::invalid_argument("reduction requires an input tensor");
   this->inputs.push_back(inputs[0]);
+
+  if (!this->reduction_dims.empty()) {
+    std::unordered_set<unsigned> seen_axes;
+    const unsigned rank = inputs[0]->getNoOfDimensions();
+    for (unsigned axis : this->reduction_dims) {
+      if (axis >= rank)
+        throw std::invalid_argument("reduction axis is out of range");
+      if (!seen_axes.insert(axis).second)
+        throw std::invalid_argument("reduction axes must be unique");
+    }
+  }
+  this->no_of_reduction_dim =
+      static_cast<unsigned>(this->reduction_dims.size());
 }
 
 void Opsreducesum::initializeReductionDims(const unsigned n,

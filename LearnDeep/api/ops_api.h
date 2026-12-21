@@ -47,10 +47,12 @@ inline constexpr std::string_view keep_dims{"keep_dims"};
 inline constexpr std::string_view exponent{"exponent"};
 inline constexpr std::string_view scale{"scale"};
 inline constexpr std::string_view axis{"axis"};
+inline constexpr std::string_view reduction_dims{"reduction_dims"};
 } // namespace parameter
 
-using OpsParameterValue = std::variant<std::uint64_t, unsigned, double, bool,
-                                       std::string, tf::tensor>;
+using OpsParameterValue =
+    std::variant<std::uint64_t, unsigned, double, bool, std::string,
+                 std::vector<unsigned>, tf::tensor>;
 
 struct config {
   std::unordered_map<std::string, OpsParameterValue> values;
@@ -101,11 +103,9 @@ public:
   virtual Tensor<std::float64_t> *getoutput() = 0;
   virtual std::vector<Tensor<std::float64_t> *> getinputs() = 0;
 
-  virtual void initializeAxis(const unsigned /*axis*/) {}
-  virtual void initializeExpoent(const unsigned /*exponent*/) {}
-  virtual void initializeScale(const std::float64_t /*scale*/) {}
-  virtual void initializeReductionDims(const unsigned /*n*/,
-                                       const unsigned * /*arr*/) {}
+  // Semantic parameters arrive through config; inputs/outputs stay as
+  // execution bindings. This avoids growing the base class per new op.
+  virtual void configure(const config & /*config*/) {}
 
   virtual void addGradGraph(Graph * /*gradient_graph*/) {}
   virtual Tensor<std::float64_t> *

@@ -279,6 +279,7 @@ public:
   void initializeinputs(Tensor<std::float64_t> **inputs);
 
   void initializeExpoent(unsigned exponent) { this->exponent = exponent; }
+  void configure(const tf::ops::config &config) override;
 
   void initializeoutput(Tensor<std::float64_t> *output);
 
@@ -306,7 +307,7 @@ public:
 class Opsreducesum : public Ops {
   bool first_init = true;
   bool keep_dims = false;
-  unsigned no_of_reduction_dim;
+  unsigned no_of_reduction_dim{0};
   bool isFirstRun = true;
   unsigned *arr{nullptr};
   std::float64_t *temp_input{nullptr};
@@ -321,6 +322,7 @@ public:
   Opsreducesum() = default;
   Opsreducesum(bool keep_dims);
   ~Opsreducesum();
+  void configure(const tf::ops::config &config) override;
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
@@ -375,7 +377,8 @@ public:
   std::vector<Tensor<std::float64_t> *>
   getAllOutgoingGradientTensors() override;
   void initializeinputs(Tensor<std::float64_t> **inputs) override;
-  void initializeScale(const std::float64_t scale) override {
+  void configure(const tf::ops::config &config) override;
+  void initializeScale(const std::float64_t scale) {
     this->scale_factor[0] = scale;
   }
   void initializeoutput(Tensor<std::float64_t> *outputs) override;
@@ -559,6 +562,7 @@ public:
     return grads;
   }
   void initializeinputs(Tensor<std::float64_t> **inputs);
+  void configure(const tf::ops::config &config) override;
   void initializeAxis(const unsigned axis = 0) { this->axis = axis; }
   void initializeoutput(Tensor<std::float64_t> *output);
   std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }

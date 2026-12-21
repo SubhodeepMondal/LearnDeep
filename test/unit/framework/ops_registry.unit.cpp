@@ -86,6 +86,28 @@ TEST(OpsRegistryTest, FactoryReceivesConfig) {
   EXPECT_EQ(custom->tag(), "from_config");
 }
 
+TEST(OpsRegistryTest, BuiltInOpReadsSemanticConfig) {
+  tf::ops::config config;
+  config.set(std::string(tf::ops::parameter::scale), 2.5);
+
+  auto op = OpsManager::instance().createBehavior(tf::ops::type::scale, config);
+  ASSERT_NE(op, nullptr);
+
+  unsigned dims[1] = {2};
+  Tensor<std::float64_t> input(1, dims, tf_float64);
+  Tensor<std::float64_t> output(1, dims, tf_float64);
+  std::float64_t values[2] = {1.5, -2.0};
+  input.initData(values);
+
+  Tensor<std::float64_t> *inputs[1] = {&input};
+  op->initializeinputs(inputs);
+  op->initializeoutput(&output);
+  op->compute();
+
+  EXPECT_DOUBLE_EQ(output.getData()[0], 3.75);
+  EXPECT_DOUBLE_EQ(output.getData()[1], -5.0);
+}
+
 TEST(OpsRegistryTest, UnknownOpsReturnsNull) {
   EXPECT_FALSE(OpsManager::instance().createBehavior("not_a_registered_op"));
 }

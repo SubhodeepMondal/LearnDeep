@@ -12,7 +12,7 @@
 - [x] Phase 3 - Cleanup / consistency
 - [x] Phase 4 - Raw-pointer ownership / exception-safety hardening
 - [x] Phase 5 - Internal execution coordinator (dedupe orchestration)
-- [ ] Phase 6 - Config-driven op parameter initialization
+- [x] Phase 6 - Config-driven op parameter initialization
 
 ## Completed phases
 
@@ -51,6 +51,15 @@
 - Migrated binary/unary wrappers, `matmul`, `pow`, `scale`, `softmax`, and `reducesum` to the coordinator; output-shape overrides and parameter binding remain request hooks.
 - `mean` remains composed: its intermediate tensor is graph-owned in graph mode and needs different lifetime handling than a returned public tensor.
 - Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
+
+### Phase 6 - Config-driven op parameter initialization (done)
+- Added `tf::ops::parameter::reduction_dims` and `std::vector<unsigned>` support to `tf::ops::config`.
+- Added a single generic `behavior::configure(const config&)` hook; removed op-specific setters from the public base interface.
+- `pow`, `scale`, `softmax`, and `reducesum` registrations configure semantic parameters from config; API wrappers now pass exponent/scale/axis/reduction dims through config.
+- `mean` passes keep_dims + reduction axes and scale through config for its two composed ops.
+- Internal gradient-graph code uses concrete op types for its own setters; no base-interface growth for new parameters.
+- Added `OpsRegistryTest.BuiltInOpReadsSemanticConfig`.
+- Validation: build with `-j $(nproc)`, focused op/registry tests (24/24), custom suite (6/6), full non-benchmark suite (151/151). One earlier full run hit the pre-existing flaky `MathTest.MatrixSubtraction_GraphGradient_Test_6`; it passed 3/3 in isolation and the rerun was clean.
 
 ## Planned phases (architectural follow-up)
 
@@ -96,7 +105,9 @@
 **Validation:** build + full non-benchmark ctest + custom tests.
 
 ## Notes / risks
+- Semantic op parameters now flow through `tf::ops::config`; `initializeinputs()`/`initializeoutput()` remain the execution bindings. Class-specific setters are only used by internal gradient-graph construction.
 - Ops behavior instances are runtime-owned (graph owns after successful wiring; eager path owns until compute completes).
 - `mean` remains composed (no dedicated mean op class/registration) unless separated later.
 - Custom ops currently have same internal-header/ABI caveat as custom layers; no public op-by-name dispatch handle/API yet.
 - Graph currently stores raw `Ops*`; unique_ptr graph ownership is a larger follow-up.
+- `MathTest.MatrixSubtraction_GraphGradient_Test_6` is intermittently flaky in full-suite runs (passes in isolation); this predates KAN-42 changes.

@@ -2,7 +2,6 @@
 #include <api/tensor.h>
 
 #include <algorithm>
-#include <functional>
 #include <memory>
 
 #include <absl/log/log.h>
@@ -27,7 +26,6 @@ struct execution_request {
   const char *op_name{nullptr};
   const unsigned *out_dims{nullptr};
   unsigned out_n_dims{0};
-  std::function<void(behavior &)> bind_parameters{};
 };
 
 // Builds the public tensor wrapper before dropping the local owning pointer,
@@ -60,8 +58,6 @@ tf::tensor execute(execution_request &request) {
       request.dt_type);
 
   op->initializeinputs(request.inputs.data());
-  if (request.bind_parameters)
-    request.bind_parameters(*op);
   op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
@@ -252,15 +248,16 @@ tf::tensor pow(const tf::tensor &input, unsigned exponent, bool graph_flag) {
     return take_eager_output(input.dt_type, out);
   }
 
+  config cfg;
+  cfg.set(std::string(parameter::exponent), exponent);
+
   execution_request request;
   request.type_name = type::pow;
   request.dt_type = input.dt_type;
   request.inputs = {input.getPtr()};
   request.graph_flag = graph_flag;
+  request.cfg = &cfg;
   request.op_name = "pow";
-  request.bind_parameters = [exponent](behavior &op) {
-    op.initializeExpoent(exponent);
-  };
   return execute(request);
 }
 
@@ -269,15 +266,16 @@ tf::tensor scale(const tf::tensor &input, std::float64_t scaleFactor,
   if (!is_float64(input, "scale"))
     return {};
 
+  config cfg;
+  cfg.set(std::string(parameter::scale), scaleFactor);
+
   execution_request request;
   request.type_name = type::scale;
   request.dt_type = input.dt_type;
   request.inputs = {input.getPtr()};
   request.graph_flag = graph_flag;
+  request.cfg = &cfg;
   request.op_name = "scale";
-  request.bind_parameters = [scaleFactor](behavior &op) {
-    op.initializeScale(scaleFactor);
-  };
   return execute(request);
 }
 
@@ -285,13 +283,16 @@ tf::tensor softmax(const tf::tensor &input, unsigned axis, bool graph_flag) {
   if (!is_float64(input, "softmax"))
     return {};
 
+  config cfg;
+  cfg.set(std::string(parameter::axis), axis);
+
   execution_request request;
   request.type_name = type::softmax;
   request.dt_type = input.dt_type;
   request.inputs = {input.getPtr()};
   request.graph_flag = graph_flag;
+  request.cfg = &cfg;
   request.op_name = "softmax";
-  request.bind_parameters = [axis](behavior &op) { op.initializeAxis(axis); };
   return execute(request);
 }
 
@@ -301,11 +302,11 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
 
   config reduce_cfg;
   reduce_cfg.set(std::string(parameter::keep_dims), true);
+  reduce_cfg.set(std::string(parameter::reduction_dims),
+                 std::vector<unsigned>{dim});
   std::unique_ptr<behavior> opsreducesum =
       OpsManager::instance().createBehavior(type::reducesum, reduce_cfg);
-  std::unique_ptr<behavior> opsscale =
-      OpsManager::instance().createBehavior(type::scale);
-  if (!opsreducesum || !opsscale)
+  if (!opsreducesum)
     return {};
 
   Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
@@ -319,9 +320,7 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
         input.getPtr()->getDimensions(), input.dt_type);
   }
 
-  unsigned dims[1] = {dim};
   opsreducesum->initializeinputs(inputs);
-  opsreducesum->initializeReductionDims(1, dims);
   opsreducesum->initializeoutput(temp_reducesum.get());
 
   owned_tensor out =
@@ -330,9 +329,15 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
                                                input.dt_type);
   const std::float64_t scale_factor =
       1.0 / static_cast<std::float64_t>(input.getPtr()->getDimensions()[dim]);
+  config scale_cfg;
+  scale_cfg.set(std::string(parameter::scale), scale_factor);
+  std::unique_ptr<behavior> opsscale =
+      OpsManager::instance().createBehavior(type::scale, scale_cfg);
+  if (!opsscale)
+    return {};
+
   Tensor<std::float64_t> *temp_inputs[1] = {temp_reducesum.get()};
   opsscale->initializeinputs(temp_inputs);
-  opsscale->initializeScale(scale_factor);
   opsscale->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
@@ -373,6 +378,7 @@ tf::tensor reducesum(const tf::tensor &input, std::vector<unsigned> axis,
 
   config cfg;
   cfg.set(std::string(parameter::keep_dims), keep_dims);
+  cfg.set(std::string(parameter::reduction_dims), axis);
   const unsigned out_n = input.getPtr()->getNoOfDimensions() -
                          static_cast<unsigned>(axis.size());
 
@@ -385,9 +391,6 @@ tf::tensor reducesum(const tf::tensor &input, std::vector<unsigned> axis,
   request.op_name = "reducesum";
   request.out_dims = input.getPtr()->getDimensions();
   request.out_n_dims = out_n;
-  request.bind_parameters = [&axis](behavior &op) {
-    op.initializeReductionDims(static_cast<unsigned>(axis.size()), axis.data());
-  };
   return execute(request);
 }
 
