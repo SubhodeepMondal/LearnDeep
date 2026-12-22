@@ -413,6 +413,16 @@ void Tensor<T>::reshape(unsigned n, const unsigned *arr) {
 // template class other<std::float16_t>;
 // template class Tensor<std::float32_t>;
 template class Tensor<std::float64_t>;
+
+std::unique_ptr<TensorBase> make_tensor_storage(DataType dt_type, unsigned nDim,
+                                                const unsigned *dims) {
+  switch (dt_type) {
+  case DataType::tf_float64:
+    return std::make_unique<Tensor<std::float64_t>>(nDim, dims, dt_type);
+  default:
+    return nullptr;
+  }
+}
 // template class Tensor<int8_t>;
 // template class Tensor<int16_t>;
 // template class Tensor<int32_t>;

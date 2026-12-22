@@ -217,11 +217,15 @@ built-in dtype.
 -   [x] Added checked typed access `data<T>()` on public `tf::tensor`
     (nullptr on null/dtype mismatch).
 -   [x] Added dtype-descriptor validation in `tf::tensor` allocation path
-    (unknown dtype rejected; non-float64 explicitly rejected for now).
+    (unknown dtype rejected; unsupported dtypes rejected via factory).
+-   [x] Added minimal runtime storage factory
+    `make_tensor_storage(DataType, nDim, dims)` (float64 supported;
+    unsupported dtypes return `nullptr`).
+-   [x] `tf::tensor` allocation path now uses runtime storage factory.
 -   [ ] Define full storage ownership contract (unique/shared/control block)
     for non-float64/runtime-allocated typed storage.
--   [ ] Add explicit typed-storage interface/factory for allocating by
-    runtime dtype (beyond current template instantiation model).
+-   [ ] Expand typed-storage factory for supported built-ins (beyond float64)
+    once template instantiation/dispatch strategy is selected.
 -   [ ] Define CPU versus CUDA storage behavior explicitly (current CUDA
     path remains host-buffer + copy).
 -   [ ] Add copy/move/alias/view/resize contract tests for new storage path.

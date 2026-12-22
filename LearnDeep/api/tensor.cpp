@@ -116,9 +116,21 @@ void tf::tensor::assign_pointer(std::vector<unsigned> dimensions) {
     this->ptr = nullptr;
     return;
   }
-  if (this->dt_type != DataType::tf_float64) {
-    LOG(ERROR) << "Tensor allocation currently supports only tf_float64 (got "
-               << desc->name << ")";
+
+  std::unique_ptr<TensorBase> storage =
+      make_tensor_storage(this->dt_type, static_cast<unsigned>(dimensions.size()),
+                          dimensions.data());
+  if (!storage) {
+    LOG(ERROR) << "Tensor allocation currently unsupported for dtype '"
+               << desc->name << "'";
+    this->ptr = nullptr;
+    return;
+  }
+
+  auto *typed = dynamic_cast<Tensor<std::float64_t> *>(storage.get());
+  if (!typed) {
+    LOG(ERROR) << "Tensor allocation produced unexpected storage type for dtype '"
+               << desc->name << "'";
     this->ptr = nullptr;
     return;
   }
@@ -130,8 +142,8 @@ void tf::tensor::assign_pointer(std::vector<unsigned> dimensions) {
       this->ptr = NULL;
     }
   }
-  this->ptr = new Tensor<std::float64_t>(dimensions.size(), dimensions.data(),
-                                         this->dt_type);
+  this->ptr = typed;
+  storage.release();
   tf::tensor_nodes[this->ptr] = this;
   tf::tensor_to_be_spared.insert(this->ptr);
 }

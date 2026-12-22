@@ -72,6 +72,19 @@ TEST(DTypeTest, TypedDataAsChecksRuntimeDType) {
   EXPECT_DOUBLE_EQ(t.dataAs<std::float64_t>()[1], 2.0);
 }
 
+TEST(DTypeTest, RuntimeStorageFactoryCreatesFloat64AndRejectsUnsupported) {
+  unsigned dims[2] = {2, 2};
+  auto t = make_tensor_storage(DataType::tf_float64, 2, dims);
+  ASSERT_NE(t, nullptr);
+  EXPECT_EQ(t->getDataType(), DataType::tf_float64);
+  EXPECT_EQ(t->getNoOfElem(), 4u);
+  EXPECT_EQ(t->dtypeDescriptor().name, "tf_float64");
+
+  auto bad = make_tensor_storage(DataType::tf_int32, 2, dims);
+  EXPECT_EQ(bad, nullptr);
+}
+
+
 static_assert(tf::dtype::SupportedDType<std::float64_t>);
 static_assert(tf::dtype::SupportedDType<std::int8_t>);
 static_assert(!tf::dtype::SupportedDType<std::string>);

@@ -55,3 +55,11 @@ TEST_F(MathTest, TensorDTypeInspectionAndCheckedAccess) {
   ASSERT_NE(c.data<std::float64_t>(), nullptr);
   EXPECT_EQ(c.data<std::int32_t>(), nullptr);
 }
+
+TEST_F(MathTest, TensorRejectsUnsupportedRuntimeDTypeAllocation) {
+  tf::tensor A;
+  A.tf_create(tf_int32, 2, 2);
+  EXPECT_EQ(A.getPtr(), nullptr);
+  EXPECT_EQ(A.dtype_name(), "");
+  EXPECT_EQ(A.data<std::int32_t>(), nullptr);
+}

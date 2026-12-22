@@ -142,4 +142,10 @@ public:
 
 // #include "NDynamicArray.tpp"
 
+#include <memory>
+#include <vector>
+
+std::unique_ptr<TensorBase> make_tensor_storage(DataType dt_type, unsigned nDim,
+                                                const unsigned *dims);
+
 #endif // CORE_TENSOR_STORAGE_H
