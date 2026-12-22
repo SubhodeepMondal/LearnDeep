@@ -26,6 +26,7 @@ add_executable(unit_test
     unit/natural_log.unit.cpp
     unit/framework/dense_layer.unit.cpp
     unit/framework/dtype.unit.cpp
+    unit/framework/kernel_dispatch.unit.cpp
     unit/framework/layer_registry.unit.cpp
     unit/framework/loss_registry.unit.cpp
     unit/framework/ops_registry.unit.cpp

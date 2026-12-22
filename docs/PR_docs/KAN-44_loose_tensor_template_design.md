@@ -321,26 +321,47 @@ The public API can hold tensors of different dtypes without exposing
 
 ## Phase 5 --- Build the kernel dispatch foundation
 
-### Status (slice started)
+### Status (vertical slice implemented for `add`)
 
 -   [x] Added dtype-aware validation at the ops API dispatch boundary
-    (`api/ops_api.cpp`) using `tf::dtype::descriptor_of(DataType)`.
--   [x] Unsupported/unknown dtypes now fail explicitly/diagnosably at the
-    public ops boundary (current built-in kernels remain float64-only).
--   [ ] Define operation identity independently of dtype names (beyond
-    existing string op type names).
--   [ ] Define device identity for CPU and CUDA in dispatch key.
--   [ ] Define a kernel key (operation + input dtype combination + device).
--   [ ] Define a runtime-polymorphic dispatcher interface if warranted.
--   [ ] Implement typed dispatch paths that call `kernel<T>` after
-    validating runtime dtype.
--   [ ] Keep generic templated kernels as defaults where appropriate.
--   [ ] Allow explicit C++ template specializations / distinct optimized
-    implementations.
--   [ ] Define fallback order (exact optimized -> generic -> unsupported).
--   [x] Validate input dtype compatibility for multi-input ops (same-dtype
-    check retained; boundary now descriptor-aware).
--   [x] Ensure dispatch failures are explicit and diagnosable (log errors).
+    (`api/ops_api.cpp`) using `tf::dtype::descriptor_of(DataType)`, plus
+    `allocate_output_tensor` for descriptor-checked output allocation.
+-   [x] Unsupported/unknown dtypes fail explicitly/diagnosably at the
+    public ops boundary (public `tf::tensor` remains float64-only; core
+    storage/dispatch support curated built-ins).
+-   [x] Added `LearnDeep/core/ops/kernel_dispatch.hpp/.cpp`:
+    -   Operation identity independent of dtype names (`tf::ops::type::*`).
+    -   Device identity (`tf::dispatch::device::{cpu,cuda}`).
+    -   Kernel key (`operation`, input dtype combination, output dtype,
+        device, resolved implementation).
+    -   `resolve_add_key` / `run_add` validating all operand descriptors
+        and dispatching into templated `kernels::add_kernel<T>`.
+-   [x] Implemented generic templated `add_kernel<T>` (CPU same-shape
+    built-ins: float32, int32, int64) and explicit specialization
+    `add_kernel<std::float64_t>` preserving the existing optimized
+    CPU/AVX2/CUDA backends and broadcast support.
+-   [x] Fallback order: exact optimized specialization (float64) ->
+    generic templated implementation -> explicit unsupported error.
+-   [x] Migrated `Opsadd::kernel_dispatch` to the runtime dtype dispatcher;
+    eager/graph/autograd semantics and backend selection preserved.
+-   [x] Validate input dtype compatibility for multi-input ops (all operands
+    checked via descriptors, not just the first input).
+-   [x] Ensure dispatch failures are explicit and diagnosable
+    (typed `std::runtime_error` with op/dtype/device context + API logs).
+-   [ ] Define a runtime-polymorphic dispatcher interface (deferred; fixed
+    compile-time dispatch table is sufficient for the initial built-in set).
+-   [ ] Extend kernel key/device handling to other operations and
+    mixed-input dtype rules in Phase 6.
+
+### Tests
+
+-   [x] `test/unit/framework/kernel_dispatch.unit.cpp`: key identity,
+    specialization vs generic selection, float32/int32 generic kernel
+    execution, float64 optimized broadcast execution, and rejection of
+    mismatched/unknown/unsupported dtypes, unsupported devices, and
+    unsupported generic broadcast.
+-   [x] Existing `MathTest.MatrixAddition*` eager and graph-gradient tests
+    pass unchanged through the migrated `Opsadd` dispatch path.
 
 ### Important distinction
 
