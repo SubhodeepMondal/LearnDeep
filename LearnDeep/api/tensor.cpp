@@ -14,6 +14,7 @@
 #include <losses/loss_registry.hpp>
 #include <model/model.hpp>
 #include <optimizers/optimizer_registry.hpp>
+#include <core/framework/tensor_dtype.hpp>
 
 std::unordered_map<Tensor<std::float64_t> *, tf::tensor *> tf::tensor_nodes;
 std::unordered_set<Tensor<std::float64_t> *> tf::tensor_to_be_spared;
@@ -109,23 +110,30 @@ tf::tensor::~tensor() {
 
 void tf::tensor::assign_pointer(std::vector<unsigned> dimensions) {
 
-  switch (this->dt_type) {
-  case tf_float64:
-    if (this->ptr) {
-      if (tf::tensor_nodes[this->ptr] == this) {
-        tf::tensor_nodes.erase(this->ptr);
-        delete this->ptr;
-        this->ptr = NULL;
-      }
-    }
-    this->ptr = new Tensor<std::float64_t>(dimensions.size(), dimensions.data(),
-                                           this->dt_type);
-    tf::tensor_nodes[this->ptr] = this;
-    tf::tensor_to_be_spared.insert(this->ptr);
-    break;
-  default:
-    ptr = nullptr;
+  const auto *desc = tf::dtype::descriptor_of(this->dt_type);
+  if (!desc) {
+    LOG(ERROR) << "Unknown dtype requested for tensor allocation";
+    this->ptr = nullptr;
+    return;
   }
+  if (this->dt_type != DataType::tf_float64) {
+    LOG(ERROR) << "Tensor allocation currently supports only tf_float64 (got "
+               << desc->name << ")";
+    this->ptr = nullptr;
+    return;
+  }
+
+  if (this->ptr) {
+    if (tf::tensor_nodes[this->ptr] == this) {
+      tf::tensor_nodes.erase(this->ptr);
+      delete this->ptr;
+      this->ptr = NULL;
+    }
+  }
+  this->ptr = new Tensor<std::float64_t>(dimensions.size(), dimensions.data(),
+                                         this->dt_type);
+  tf::tensor_nodes[this->ptr] = this;
+  tf::tensor_to_be_spared.insert(this->ptr);
 }
 
 void tf::tensor::assign_ptr(void *ptr) {

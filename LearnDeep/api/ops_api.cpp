@@ -9,6 +9,8 @@
 #include <core/graph/graph_manager.hpp>
 #include <core/ops/ops_manager.hpp>
 
+#include <core/framework/tensor_dtype.hpp>
+
 namespace tf {
 namespace ops {
 
@@ -91,11 +93,25 @@ static bool same_dtype(const tf::tensor &a, const tf::tensor &b) {
   return true;
 }
 
-static bool is_float64(const tf::tensor &t, const char *op_name) {
-  if (t.dt_type != tf_float64) {
-    LOG(ERROR) << "Invalid data type for " << op_name;
+static bool is_supported_dispatch_dtype(DataType dt_type, const char *op_name) {
+  const auto *desc = tf::dtype::descriptor_of(dt_type);
+  if (!desc) {
+    LOG(ERROR) << "Unknown dtype for " << op_name;
     return false;
   }
+  // KAN-44 phase 5 slice: dispatch boundary is dtype-aware, but built-in
+  // kernels/ops are currently implemented for float64 only.
+  if (dt_type != DataType::tf_float64) {
+    LOG(ERROR) << "Unsupported dtype '" << desc->name << "' for " << op_name
+               << " (float64-only kernel path)";
+    return false;
+  }
+  return true;
+}
+
+static bool is_float64(const tf::tensor &t, const char *op_name) {
+  if (!is_supported_dispatch_dtype(t.dt_type, op_name))
+    return false;
   if (t.getPtr() == nullptr) {
     LOG(ERROR) << "Null tensor input for " << op_name;
     return false;

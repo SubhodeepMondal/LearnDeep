@@ -214,13 +214,16 @@ built-in dtype.
 -   [x] Stable identity preserved for existing code: `Tensor<std::float64_t>`
     object remains the same allocation/identity (now also a `TensorBase`),
     so existing graph/ownership pointer-keyed maps remain valid.
+-   [x] Added checked typed access `data<T>()` on public `tf::tensor`
+    (nullptr on null/dtype mismatch).
+-   [x] Added dtype-descriptor validation in `tf::tensor` allocation path
+    (unknown dtype rejected; non-float64 explicitly rejected for now).
 -   [ ] Define full storage ownership contract (unique/shared/control block)
     for non-float64/runtime-allocated typed storage.
 -   [ ] Add explicit typed-storage interface/factory for allocating by
     runtime dtype (beyond current template instantiation model).
 -   [ ] Define CPU versus CUDA storage behavior explicitly (current CUDA
     path remains host-buffer + copy).
--   [ ] Add checked typed access `data<T>()` on public `tf::tensor`.
 -   [ ] Add copy/move/alias/view/resize contract tests for new storage path.
 
 ### Notes
@@ -301,30 +304,26 @@ The public API can hold tensors of different dtypes without exposing
 
 ## Phase 5 --- Build the kernel dispatch foundation
 
-### Goal
+### Status (slice started)
 
-Select typed kernel implementations at runtime while keeping actual
-computation templated.
-
-### Tasks
-
--   [ ] Define operation identity independently of dtype names.
--   [ ] Define device identity for CPU and CUDA.
--   [ ] Define a kernel key that accounts for operation, input dtype
-    combination, and device.
--   [ ] Define a runtime-polymorphic dispatcher interface if
-    operation-specific dispatch behavior warrants it.
+-   [x] Added dtype-aware validation at the ops API dispatch boundary
+    (`api/ops_api.cpp`) using `tf::dtype::descriptor_of(DataType)`.
+-   [x] Unsupported/unknown dtypes now fail explicitly/diagnosably at the
+    public ops boundary (current built-in kernels remain float64-only).
+-   [ ] Define operation identity independently of dtype names (beyond
+    existing string op type names).
+-   [ ] Define device identity for CPU and CUDA in dispatch key.
+-   [ ] Define a kernel key (operation + input dtype combination + device).
+-   [ ] Define a runtime-polymorphic dispatcher interface if warranted.
 -   [ ] Implement typed dispatch paths that call `kernel<T>` after
     validating runtime dtype.
 -   [ ] Keep generic templated kernels as defaults where appropriate.
--   [ ] Allow explicit C++ template specializations or distinct
-    optimized implementations.
--   [ ] Define fallback order, for example exact optimized
-    implementation, then generic implementation, then
-    unsupported-operation error.
--   [ ] Validate all input dtypes and output dtype rules; do not inspect
-    only the first input for multi-input operations.
--   [ ] Ensure dispatch failures are explicit and diagnosable.
+-   [ ] Allow explicit C++ template specializations / distinct optimized
+    implementations.
+-   [ ] Define fallback order (exact optimized -> generic -> unsupported).
+-   [x] Validate input dtype compatibility for multi-input ops (same-dtype
+    check retained; boundary now descriptor-aware).
+-   [x] Ensure dispatch failures are explicit and diagnosable (log errors).
 
 ### Important distinction
 
