@@ -59,9 +59,80 @@ TEST_F(MathTest, TensorDTypeInspectionAndCheckedAccess) {
 }
 
 TEST_F(MathTest, TensorRejectsUnsupportedRuntimeDTypeAllocation) {
+  // Curated built-in storage is supported through the runtime-typed boundary.
   tf::tensor A;
   A.tf_create(tf_int32, 2, 2);
-  EXPECT_EQ(A.getPtr(), nullptr);
-  EXPECT_EQ(A.dtype_name(), "");
-  EXPECT_EQ(A.data<std::int32_t>(), nullptr);
+  ASSERT_NE(A.base_ptr(), nullptr);
+  EXPECT_EQ(A.dtype_name(), "tf_int32");
+  ASSERT_NE(A.data<std::int32_t>(), nullptr);
+  EXPECT_EQ(A.data<std::float64_t>(), nullptr);
+
+  // Dtypes without typed storage or kernel support are still rejected.
+  tf::tensor B;
+  B.tf_create(tf_bool, 2, 2);
+  EXPECT_EQ(B.base_ptr(), nullptr);
+  EXPECT_EQ(B.dtype_name(), "");
+  EXPECT_EQ(B.data<bool>(), nullptr);
+
+  tf::tensor C;
+  C.tf_create(static_cast<DataType>(999), 2, 2);
+  EXPECT_EQ(C.base_ptr(), nullptr);
+  EXPECT_EQ(C.dtype_name(), "");
+}
+
+TEST_F(MathTest, TensorBaseBoundarySupportsMultipleBuiltInDtypes) {
+  std::float64_t f64[] = {1.5, 2.5, 3.5, 4.5};
+  tf::tensor a;
+  a.tf_create(tf_float64, 2, 2);
+  a.tensor_of(f64);
+  EXPECT_EQ(a.dtype_name(), "tf_float64");
+  ASSERT_NE(a.base_ptr(), nullptr);
+  ASSERT_NE(a.getPtr(), nullptr);
+  ASSERT_NE(a.getData(), nullptr);
+  EXPECT_EQ(tf::tensor_nodes.find(a.base_ptr())->second, &a);
+  EXPECT_EQ(tf::tensor_to_be_spared.count(a.base_ptr()), 1u);
+
+  // Same public wrapper holds float32/int32/int64 runtime-typed storage.
+  tf::tensor b;
+  b.tf_create(tf_float32, 2, 2);
+  b.tensor_of(f64);
+  EXPECT_EQ(b.dtype_name(), "tf_float32");
+  EXPECT_EQ(b.getNoOfElem(), 4u);
+  ASSERT_NE(b.data<std::float32_t>(), nullptr);
+  EXPECT_EQ(b.data<std::float64_t>(), nullptr);
+  EXPECT_EQ(b.getData(), nullptr); // legacy float64 accessor is dtype-checked
+  EXPECT_FLOAT_EQ(b.data<std::float32_t>()[3], 4.5f);
+
+  tf::tensor c = b.copy();
+  EXPECT_EQ(c.dtype_name(), "tf_float32");
+  ASSERT_NE(c.data<std::float32_t>(), nullptr);
+  EXPECT_NE(c.base_ptr(), b.base_ptr());
+  EXPECT_FLOAT_EQ(c.data<std::float32_t>()[2], 3.5f);
+  c.data<std::float32_t>()[0] = 9.0f;
+  EXPECT_FLOAT_EQ(b.data<std::float32_t>()[0], 1.5f);
+
+  tf::tensor d(std::move(c));
+  EXPECT_EQ(d.dtype_name(), "tf_float32");
+  EXPECT_EQ(c.base_ptr(), nullptr);
+  ASSERT_NE(d.data<std::float32_t>(), nullptr);
+  EXPECT_FLOAT_EQ(d.data<std::float32_t>()[0], 9.0f);
+  EXPECT_EQ(tf::tensor_nodes.find(d.base_ptr())->second, &d);
+
+  d.gradient_required(true);
+  d.reshape({4, 1});
+  EXPECT_EQ(d.getNoOfDimensions(), 2u);
+  EXPECT_EQ(d.getDimensions()[0], 4u);
+
+  const std::size_t before = tf::released_tensor_count();
+  d.release();
+  EXPECT_EQ(d.base_ptr(), nullptr);
+  EXPECT_EQ(tf::released_tensor_count(), before + 1);
+
+  tf::tensor e;
+  e.tf_create(tf_int64, 2, 2);
+  std::float64_t iv[] = {-1, 2, -3, 4};
+  e.tensor_of(iv);
+  EXPECT_EQ(e.dtype_name(), "tf_int64");
+  ASSERT_NE(e.data<std::int64_t>(), nullptr);
+  EXPECT_EQ(e.data<std::int64_t>()[2], -3);
 }

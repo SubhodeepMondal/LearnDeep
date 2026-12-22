@@ -25,6 +25,7 @@ enum class Gradient_Injection_Method { automatic, forced };
 std::string functionsToString(Functions func);
 
 template <typename T> class Tensor;
+class TensorBase;
 namespace tf {
 namespace ops {
 class behavior;
@@ -36,7 +37,7 @@ class behavior;
 using Ops = tf::ops::behavior;
 
 class Graph {
-  std::unordered_set<Tensor<std::float64_t> *> tensors_to_be_spared;
+  std::unordered_set<TensorBase *> tensors_to_be_spared;
   std::unordered_set<Tensor<std::float64_t> *> data_nodes;
   std::unordered_set<Ops *> ops_nodes;
   std::unordered_set<Tensor<std::float64_t> *> grad_data_nodes;
@@ -106,7 +107,7 @@ public:
                       Tensor<std::float64_t> *injection_gradient);
 
   void setTensorToBeSpared(
-      const std::unordered_set<Tensor<std::float64_t> *> &tensors_to_be_spared);
+      const std::unordered_set<TensorBase *> &tensors_to_be_spared);
 
   void topo_schedule_ops(std::unordered_set<Ops *> ops_nodes,
                          std::unordered_map<unsigned long, node *> graph);

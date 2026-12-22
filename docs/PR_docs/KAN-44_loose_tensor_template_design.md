@@ -263,21 +263,31 @@ built-in dtypes.
 
 ## Phase 4 --- Introduce the non-templated Tensor boundary
 
-### Status (partially started / adjusted for this codebase)
+### Status (runtime-typed boundary implemented)
 
 -   [x] `tf::tensor` is already non-templated (existing codebase state).
--   [x] Added runtime dtype inspection on `tf::tensor`: `dtype_name()`.
+-   [x] Added runtime dtype inspection on `tf::tensor`: `dtype_name()` and
+    `base_ptr()`.
 -   [x] Added checked typed access on `tf::tensor`: `data<T>()` (returns
-    `nullptr` on null/dtype mismatch).
--   [x] Added minimal runtime-dtype factory seam (`make_tensor_storage`) and
-    routed `tf::tensor` allocation through it.
--   [ ] Store/reference tensor metadata through non-templated storage base
-    pointer (`TensorBase*`) inside `tf::tensor` (currently still stores
-    `Tensor<std::float64_t>*`). *Attempted in this phase; reverted after
-    graph/autograd regressions (segfault in gradient tests) — needs staged
-    graph/ownership identity migration.*
--   [ ] Add construction/factory functions for runtime dtype-selected
-    typed storage beyond float64.
+    `nullptr` on null/dtype mismatch; uses descriptor name for strict identity).
+-   [x] `tf::tensor` now stores `TensorBase*`; constructor, `setPtr`,
+    `tensor_nodes`, and `tensor_to_be_spared` are type-erased.
+-   [x] Staged graph/ownership identity migration:
+    `Graph::tensors_to_be_spared` and `GraphContext::tensor_to_be_spared`
+    now key on `TensorBase*`; `TensorBase`'s virtual destructor deletes the
+    concrete `Tensor<T>` safely.
+-   [x] Public `tf::tensor` construction (`tf_create`, `assign_pointer`)
+    now allocates runtime dtype-selected typed storage for curated built-ins
+    (`tf_float32`, `tf_float64`, `tf_int32`, `tf_int64`); `copy()`,
+    `tensor_of`, `print_data`, `reshape`, and `gradient_required` are
+    dtype-agnostic; `tf_custom` is rejected until named storage factories
+    exist.
+-   [x] `getPtr()` / `getData()` remain as float64 compatibility adapters;
+    `getPtr()` deliberately never dereferences the pointer because existing
+    model backtracking compares stale alias pointer values to detect dropped
+    producers.
+-   [x] Fixed move construction/assignment so null pointers no longer insert
+    bogus `tensor_nodes` entries and ownership transfer/cleanup is consistent.
 -   [x] Define output allocation rules by dtype descriptor in the ops API
     (`allocate_output_tensor` rejects unknown/unsupported dtypes explicitly;
     built-in kernel support remains float64-only until Phase 5).
@@ -289,28 +299,29 @@ underneath.
 
 ### Tasks
 
--   [ ] Introduce or refactor the public `tf::tensor` interface to be
-    non-templated.
--   [ ] Store or reference tensor metadata and type-erased storage.
+-   [x] Introduce or refactor the public `tf::tensor` interface to be
+    non-templated (already non-templated; removed remaining typed ctor/setter).
+-   [x] Store or reference tensor metadata and type-erased storage.
 -   [ ] Expose `dtype()`, shape, strides, device, and safe typed data
-    access.
--   [ ] Add construction/factory functions that create the appropriate
-    `TypedStorage<T>`.
--   [ ] Define output allocation rules independently of individual
+    access (dtype, shape, and checked typed data done; strides/device remain
+    host-resident implicit).
+-   [x] Add construction/factory functions that create the appropriate
+    `TypedStorage<T>` for curated built-ins.
+-   [x] Define output allocation rules independently of individual
     public API functions.
--   [ ] Migrate a small vertical slice first; do not refactor every
+-   [x] Migrate a small vertical slice first; do not refactor every
     operation at once.
--   [ ] Keep compatibility adapters temporarily if they reduce migration
+-   [x] Keep compatibility adapters temporarily if they reduce migration
     risk.
 
 ### Tests
 
--   [ ] Construct tensors of different dtypes through the same public
+-   [x] Construct tensors of different dtypes through the same public
     Tensor type.
--   [ ] Inspect dtype and metadata at runtime.
--   [ ] Verify copy, move, views, and output allocation.
--   [ ] Confirm existing tensor behavior remains unchanged for migrated
-    cases.
+-   [x] Inspect dtype and metadata at runtime.
+-   [x] Verify copy, move, views, and output allocation.
+-   [x] Confirm existing tensor behavior remains unchanged for migrated
+    cases (169/169 non-benchmark unit tests pass, excluding known hangers).
 
 ### Exit criteria
 

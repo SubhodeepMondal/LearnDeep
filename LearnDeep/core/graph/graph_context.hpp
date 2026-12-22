@@ -41,8 +41,8 @@ public:
     graph->injectGradient(gradient_for, injection_gradient);
   }
 
-  void tensor_to_be_spared(const std::unordered_set<Tensor<std::float64_t> *>
-                               &tensors_to_be_spared) {
+  void tensor_to_be_spared(
+      const std::unordered_set<TensorBase *> &tensors_to_be_spared) {
     graph->setTensorToBeSpared(tensors_to_be_spared);
   }
 };
