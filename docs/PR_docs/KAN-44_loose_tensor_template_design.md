@@ -535,6 +535,21 @@ explicitly registered supported operations.
 
 ## Phase 8 --- Autograd and graph integration
 
+### Status (dtype contracts implemented; graph boundary in progress)
+
+-   [x] Added `tf::ops::dtype_contract` (operation, supported forward dtypes,
+    supported gradient dtypes) and `behavior::operation_name()` /
+    `behavior::dtype_constraints()`. Legacy and out-of-tree ops conservatively
+    declare float64-only forward and gradient support.
+-   [x] Added `tf::dispatch::dtype_constraints_for`,
+    `supports_dtype_for_op`, and `supports_gradient_dtype_for_op`, including
+    registered custom dtypes per operation and explicit gradient capability
+    (float64 only; `greater_than_zero` has no backward kernel).
+-   [x] Migrated binary/unary/activation ops report their operation identity and
+    dtype constraints through `behavior`.
+-   [x] Unit tests cover built-in contracts, custom kernel capability, and
+    unsupported gradient dtypes.
+
 ### Goal
 
 Ensure runtime dtype identity is preserved through eager execution,

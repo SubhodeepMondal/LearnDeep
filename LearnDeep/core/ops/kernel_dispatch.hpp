@@ -135,6 +135,19 @@ constexpr bool supports_add = supports_binary<T>;
 // Returns true if the operation is registered in the binary dispatch set.
 bool supports_binary_op(std::string_view operation);
 
+// Dtype capability metadata for operation dispatch and graph validation
+// (KAN-44 phase 8). Built-in dtypes come from the fixed kernel set; registered
+// custom dtypes are included per operation from the custom kernel registries.
+// Operations outside the runtime dispatch sets (legacy ops) declare float64
+// forward and gradient support conservatively.
+tf::ops::dtype_contract dtype_constraints_for(std::string_view operation);
+
+bool supports_dtype_for_op(std::string_view operation,
+                           std::string_view dtype_name);
+
+bool supports_gradient_dtype_for_op(std::string_view operation,
+                                    std::string_view dtype_name);
+
 // Validates all three operand dtype descriptors and the requested device,
 // then builds the resolved kernel key. Throws std::runtime_error on failure.
 kernel_key resolve_binary_key(std::string_view operation,

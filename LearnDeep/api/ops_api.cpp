@@ -10,9 +10,24 @@
 #include <core/ops/ops_manager.hpp>
 
 #include <core/framework/tensor_dtype.hpp>
+#include <core/ops/kernel_dispatch.hpp>
 
 namespace tf {
 namespace ops {
+
+bool dtype_contract::supports_dtype(std::string_view dtype) const {
+  return std::find(supported_dtypes.begin(), supported_dtypes.end(), dtype) !=
+         supported_dtypes.end();
+}
+
+bool dtype_contract::supports_gradient_dtype(std::string_view dtype) const {
+  return std::find(gradient_dtypes.begin(), gradient_dtypes.end(), dtype) !=
+         gradient_dtypes.end();
+}
+
+dtype_contract behavior::dtype_constraints() const {
+  return tf::dispatch::dtype_constraints_for(operation_name());
+}
 
 namespace {
 

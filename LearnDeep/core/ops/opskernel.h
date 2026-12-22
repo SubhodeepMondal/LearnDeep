@@ -46,6 +46,7 @@ class Opsmul : public Ops {
 public:
   Opsmul() : isPreInitializationDone(false), isBroadCast(false) {}
   ~Opsmul() {}
+  std::string_view operation_name() const override { return tf::ops::type::mul; }
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
@@ -96,6 +97,7 @@ public:
   Opsadd() : isPreInitializationDone(false), isBroadCast(false){};
 
   ~Opsadd() {}
+  std::string_view operation_name() const override { return tf::ops::type::add; }
 
   void compute();
 
@@ -147,6 +149,7 @@ class Opsdiv : public Ops {
 public:
   Opsdiv() : isPreInitializationDone(false), isBroadCast(false) {}
   ~Opsdiv() {}
+  std::string_view operation_name() const override { return tf::ops::type::div; }
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
@@ -432,6 +435,7 @@ class Opssub : public Ops {
 public:
   Opssub() = default;
   ~Opssub() {}
+  std::string_view operation_name() const override { return tf::ops::type::sub; }
   void compute();
   void addGradGraph(Graph *gradient_graph);
   Tensor<std::float64_t> *
@@ -468,6 +472,9 @@ class Opsrelu : public Ops {
 public:
   Opsrelu() = default;
   ~Opsrelu() {}
+  std::string_view operation_name() const override {
+    return tf::ops::type::relu;
+  }
   void compute();
   void addGradGraph(Graph *gradient_graph);
 
@@ -600,6 +607,9 @@ class Opsgreaterthanzero : public Ops {
 public:
   Opsgreaterthanzero() = default;
   ~Opsgreaterthanzero() {}
+  std::string_view operation_name() const override {
+    return tf::ops::type::greater_than_zero;
+  }
   void compute();
   void addGradGraph(Graph *gradient_graph) {}
   Tensor<std::float64_t> *

@@ -92,6 +92,19 @@ struct config {
   }
 };
 
+// Dtype capability metadata for an operation (KAN-44 phase 8). Dtype identity
+// is a stable string name so custom dtypes can appear in contracts without
+// depending on the compact built-in enum. A dtype being registrable for storage
+// or forward kernels does not imply that backward kernels exist for it.
+struct dtype_contract {
+  std::string_view operation;
+  std::vector<std::string_view> supported_dtypes;
+  std::vector<std::string_view> gradient_dtypes;
+
+  bool supports_dtype(std::string_view dtype) const;
+  bool supports_gradient_dtype(std::string_view dtype) const;
+};
+
 // Public contract implemented by built-in and out-of-tree ops. It mirrors the
 // callback pattern (name + factory registration), while keeping the graph-facing
 // execution/gradient methods used by the runtime.
@@ -102,6 +115,11 @@ protected:
 
 public:
   virtual ~behavior() = default;
+
+  // Operation identity for dtype-capability lookup. Defaults to empty for
+  // legacy/out-of-tree ops, which conservatively declare float64-only support.
+  virtual std::string_view operation_name() const { return {}; }
+  virtual dtype_contract dtype_constraints() const;
 
   // Stores semantic parameters on the behavior. The manager calls this before
   // configure(); manual/internal call sites that build ops directly must do the

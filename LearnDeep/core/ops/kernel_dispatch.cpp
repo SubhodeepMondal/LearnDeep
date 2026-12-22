@@ -74,6 +74,24 @@ find_custom_unary_kernel(std::string_view operation,
   return it == registry.end() ? nullptr : &it->second;
 }
 
+void append_custom_dtype_names(std::string_view operation,
+                               std::vector<std::string_view> &out) {
+  {
+    std::lock_guard lock(custom_binary_kernels_mutex());
+    for (const auto &[key, fn] : custom_binary_kernels()) {
+      if (key.operation == operation)
+        out.push_back(key.dtype_name);
+    }
+  }
+  {
+    std::lock_guard lock(custom_unary_kernels_mutex());
+    for (const auto &[key, fn] : custom_unary_kernels()) {
+      if (key.operation == operation)
+        out.push_back(key.dtype_name);
+    }
+  }
+}
+
 // Custom dtypes carry their identity in the runtime descriptor (name),
 // while the compact enum bridge is the tf_custom sentinel.
 const tf::dtype::descriptor *operand_desc(const TensorBase *t) {
@@ -479,6 +497,37 @@ bool has_custom_binary_kernel(std::string_view operation,
 bool supports_unary_op(std::string_view operation) {
   return operation == tf::ops::type::relu ||
          operation == tf::ops::type::greater_than_zero;
+}
+
+tf::ops::dtype_contract dtype_constraints_for(std::string_view operation) {
+  constexpr std::string_view f64 = tf::dtype::names::tf_float64;
+  if (!supports_binary_op(operation) && !supports_unary_op(operation))
+    return tf::ops::dtype_contract{operation, {f64}, {f64}};
+
+  std::vector<std::string_view> dtypes{
+      tf::dtype::names::tf_float64, tf::dtype::names::tf_float32,
+      tf::dtype::names::tf_int32, tf::dtype::names::tf_int64};
+  append_custom_dtype_names(operation, dtypes);
+
+  // Built-in backward kernels are currently float64-only; a step function has
+  // no backward kernel at all. Custom dtypes are never automatically
+  // differentiable.
+  std::vector<std::string_view> gradients;
+  if (operation != tf::ops::type::greater_than_zero)
+    gradients.push_back(f64);
+
+  return tf::ops::dtype_contract{operation, std::move(dtypes),
+                                 std::move(gradients)};
+}
+
+bool supports_dtype_for_op(std::string_view operation,
+                           std::string_view dtype_name) {
+  return dtype_constraints_for(operation).supports_dtype(dtype_name);
+}
+
+bool supports_gradient_dtype_for_op(std::string_view operation,
+                                    std::string_view dtype_name) {
+  return dtype_constraints_for(operation).supports_gradient_dtype(dtype_name);
 }
 
 kernel_key resolve_unary_key(std::string_view operation,

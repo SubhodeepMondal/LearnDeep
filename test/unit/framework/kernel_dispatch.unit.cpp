@@ -1,6 +1,8 @@
 #include <api/ops_api.h>
 #include <core/framework/NDynamicArray.h>
 #include <core/ops/kernel_dispatch.hpp>
+#include <core/ops/opskernel.h>
+#include <core/ops/ops_manager.hpp>
 
 #include <gtest/gtest.h>
 
@@ -38,10 +40,26 @@ std::ostream &operator<<(std::ostream &os, const OtherScalar &s) {
   return os << s.value;
 }
 
+struct ContractScalar {
+  int value{0};
+  ContractScalar() = default;
+  explicit ContractScalar(int v) : value(v) {}
+  ContractScalar operator+(const ContractScalar &rhs) const {
+    return ContractScalar{value + rhs.value};
+  }
+  bool operator>(const ContractScalar &rhs) const { return value > rhs.value; }
+  bool operator==(const ContractScalar &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const ContractScalar &s) {
+  return os << s.value;
+}
+
 } // namespace
 
 REGISTER_DTYPE(DispatchScalar, "dispatch_scalar");
 REGISTER_DTYPE(OtherScalar, "other_scalar");
+REGISTER_DTYPE(ContractScalar, "contract_scalar");
 
 namespace {
 
@@ -385,4 +403,58 @@ TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
   Tensor<OtherScalar> other(2, dims, DataType::tf_custom);
   EXPECT_THROW(run_add(&a, &other, &out, ctx), std::runtime_error);
   EXPECT_THROW(run_add(&a, &b, &other, ctx), std::runtime_error);
+}
+
+TEST(KernelDispatchTest, DtypeContractsDescribeForwardAndGradientSupport) {
+  auto add_contract = tf::dispatch::dtype_constraints_for(tf::ops::type::add);
+  EXPECT_EQ(add_contract.operation, tf::ops::type::add);
+  EXPECT_TRUE(add_contract.supports_dtype(tf::dtype::names::tf_float64));
+  EXPECT_TRUE(add_contract.supports_dtype(tf::dtype::names::tf_float32));
+  EXPECT_TRUE(add_contract.supports_dtype(tf::dtype::names::tf_int32));
+  EXPECT_TRUE(add_contract.supports_dtype(tf::dtype::names::tf_int64));
+  EXPECT_FALSE(add_contract.supports_dtype(tf::dtype::names::tf_int8));
+  EXPECT_TRUE(add_contract.supports_gradient_dtype(tf::dtype::names::tf_float64));
+  EXPECT_FALSE(add_contract.supports_gradient_dtype(tf::dtype::names::tf_float32));
+  EXPECT_FALSE(add_contract.supports_gradient_dtype("contract_scalar"));
+
+  // Built-in op behavior reports the same contract as runtime dispatch.
+  Opsadd ops_add;
+  EXPECT_EQ(ops_add.operation_name(), tf::ops::type::add);
+  EXPECT_EQ(ops_add.dtype_constraints().operation, tf::ops::type::add);
+  EXPECT_TRUE(ops_add.dtype_constraints().supports_dtype(
+      tf::dtype::names::tf_int64));
+
+  // Step activation has no backward kernel.
+  auto gtz_contract =
+      tf::dispatch::dtype_constraints_for(tf::ops::type::greater_than_zero);
+  EXPECT_TRUE(gtz_contract.supports_dtype(tf::dtype::names::tf_float32));
+  EXPECT_TRUE(gtz_contract.gradient_dtypes.empty());
+  EXPECT_FALSE(tf::dispatch::supports_gradient_dtype_for_op(
+      tf::ops::type::greater_than_zero, tf::dtype::names::tf_float64));
+
+  // Legacy ops without runtime dispatch declare float64-only support.
+  auto legacy = OpsManager::instance().createBehavior(tf::ops::type::matmul);
+  ASSERT_NE(legacy, nullptr);
+  EXPECT_TRUE(legacy->operation_name().empty());
+  EXPECT_EQ(legacy->dtype_constraints().supported_dtypes,
+            (std::vector<std::string_view>{tf::dtype::names::tf_float64}));
+  EXPECT_TRUE(legacy->dtype_constraints().supports_gradient_dtype(
+      tf::dtype::names::tf_float64));
+
+  // Registering a custom kernel adds that dtype to the op's forward contract
+  // without granting gradient support.
+  ASSERT_TRUE((tf::dispatch::register_custom_binary_op<
+               ContractScalar, tf::dispatch::kernels::add_op>(
+      tf::ops::type::add)));
+  ASSERT_TRUE((tf::dispatch::register_custom_unary_op<
+               ContractScalar, tf::dispatch::kernels::relu_op>(
+      tf::ops::type::relu)));
+  EXPECT_TRUE(tf::dispatch::supports_dtype_for_op(tf::ops::type::add,
+                                                  "contract_scalar"));
+  EXPECT_TRUE(tf::dispatch::supports_dtype_for_op(tf::ops::type::relu,
+                                                  "contract_scalar"));
+  EXPECT_FALSE(tf::dispatch::supports_dtype_for_op(tf::ops::type::sub,
+                                                   "contract_scalar"));
+  EXPECT_FALSE(tf::dispatch::supports_gradient_dtype_for_op(tf::ops::type::add,
+                                                            "contract_scalar"));
 }
