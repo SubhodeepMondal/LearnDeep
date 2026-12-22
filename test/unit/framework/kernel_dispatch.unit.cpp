@@ -6,8 +6,41 @@
 
 #include <array>
 #include <memory>
+#include <ostream>
 #include <stdexcept>
 #include <string>
+
+namespace {
+
+struct DispatchScalar {
+  int value{0};
+  DispatchScalar() = default;
+  explicit DispatchScalar(int v) : value(v) {}
+  DispatchScalar operator+(const DispatchScalar &rhs) const {
+    return DispatchScalar{value + rhs.value};
+  }
+  bool operator==(const DispatchScalar &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const DispatchScalar &s) {
+  return os << s.value;
+}
+
+struct OtherScalar {
+  int value{0};
+  OtherScalar() = default;
+  explicit OtherScalar(int v) : value(v) {}
+  bool operator==(const OtherScalar &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const OtherScalar &s) {
+  return os << s.value;
+}
+
+} // namespace
+
+REGISTER_DTYPE(DispatchScalar, "dispatch_scalar");
+REGISTER_DTYPE(OtherScalar, "other_scalar");
 
 namespace {
 
@@ -233,4 +266,61 @@ TEST(KernelDispatchTest, RejectsInvalidDtypesDevicesAndBroadcast) {
   EXPECT_THROW(run_add(f64.get(), f64.get(), f64.get(), cuda_f64_ctx),
                std::runtime_error);
 #endif
+}
+
+TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
+  EXPECT_EQ(tf::dtype::descriptor_of("dispatch_scalar")->data_type,
+            DataType::tf_custom);
+  EXPECT_FALSE(tf::dispatch::has_custom_binary_kernel(tf::ops::type::add,
+                                                      "dispatch_scalar"));
+
+  unsigned dims[2] = {2, 2};
+  Tensor<DispatchScalar> a(2, dims, DataType::tf_custom);
+  Tensor<DispatchScalar> b(2, dims, DataType::tf_custom);
+  Tensor<DispatchScalar> out(2, dims, DataType::tf_custom);
+  DispatchScalar av[4] = {DispatchScalar{1}, DispatchScalar{2},
+                          DispatchScalar{3}, DispatchScalar{4}};
+  DispatchScalar bv[4] = {DispatchScalar{10}, DispatchScalar{20},
+                          DispatchScalar{30}, DispatchScalar{40}};
+  a.initData(av);
+  b.initData(bv);
+  tf::dispatch::binary_context ctx{2, dims, 2, dims, false, device::cpu};
+
+  // Custom dtype without a registered kernel is explicitly rejected.
+  EXPECT_THROW(run_add(&a, &b, &out, ctx), std::runtime_error);
+  EXPECT_FALSE(tf::dispatch::register_custom_binary_kernel(
+      tf::ops::type::add, "dispatch_scalar", nullptr));
+  EXPECT_FALSE(tf::dispatch::register_custom_binary_kernel(
+      "unsupported_op", "dispatch_scalar", [](auto, auto, auto, auto) {}));
+
+  ASSERT_TRUE((tf::dispatch::register_custom_binary_op<
+               DispatchScalar, tf::dispatch::kernels::add_op>(
+      tf::ops::type::add)));
+  EXPECT_TRUE(tf::dispatch::has_custom_binary_kernel(tf::ops::type::add,
+                                                     "dispatch_scalar"));
+  // Idempotent for the same kernel, rejected for a conflicting kernel.
+  EXPECT_TRUE((tf::dispatch::register_custom_binary_op<
+               DispatchScalar, tf::dispatch::kernels::add_op>(
+      tf::ops::type::add)));
+  EXPECT_FALSE(tf::dispatch::register_custom_binary_kernel(
+      tf::ops::type::add, "dispatch_scalar",
+      [](TensorBase *, TensorBase *, TensorBase *,
+         const tf::dispatch::binary_context &) {}));
+
+  auto key = run_add(&a, &b, &out, ctx);
+  EXPECT_EQ(key.operation, tf::ops::type::add);
+  EXPECT_EQ(key.implementation, "custom");
+  EXPECT_EQ(key.output_dtype, DataType::tf_custom);
+  EXPECT_EQ(key.input_dtypes, (std::array<DataType, 2>{DataType::tf_custom,
+                                                       DataType::tf_custom}));
+  for (unsigned i = 0; i < 4; ++i)
+    EXPECT_EQ(out.getData()[i].value, av[i].value + bv[i].value);
+
+  // Registration is per-operation: mul is still unsupported for this dtype.
+  EXPECT_THROW(run_mul(&a, &b, &out, ctx), std::runtime_error);
+
+  // Two distinct custom dtypes share the enum sentinel but must not match.
+  Tensor<OtherScalar> other(2, dims, DataType::tf_custom);
+  EXPECT_THROW(run_add(&a, &other, &out, ctx), std::runtime_error);
+  EXPECT_THROW(run_add(&a, &b, &other, ctx), std::runtime_error);
 }

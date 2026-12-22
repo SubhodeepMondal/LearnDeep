@@ -456,8 +456,13 @@ with equivalent numerical and gradient behavior.
     with value-initialization and element-wise copy.
 -   [x] Documented custom dtype contract (default-constructible,
     copy-assignable, streamable; random init is built-in numeric only).
--   [ ] Define/deliver custom operation kernel registration and execution
-    through the dispatch boundary.
+-   [x] Added `tf::dispatch::register_custom_binary_kernel` and the
+    `register_custom_binary_op<T, Op>` adapter: kernel registration is
+    per-(operation, custom dtype name), idempotent for identical kernels,
+    and rejects conflicts or non-custom dtypes.
+-   [x] `resolve_binary_key`/`run_binary` compare custom dtype identity by
+    descriptor name (not just the `tf_custom` enum sentinel) and dispatch
+    registered custom kernels; unregistered operations fail explicitly.
 
 ### Goal
 
@@ -502,8 +507,10 @@ backends.
 -   [x] Register and retrieve a custom dtype.
 -   [x] Reject duplicate identifiers and conflicting type mappings.
 -   [x] Allocate, copy, move, and inspect custom typed storage.
--   [ ] Verify unsupported operations fail clearly.
--   [ ] Register and execute one custom operation kernel.
+-   [x] Verify unsupported operations fail clearly (including unregistered
+    custom kernels and mismatched custom dtype names).
+-   [x] Register and execute one custom operation kernel
+    (`KernelDispatchTest.CustomDTypeKernelRegistrationAndExecution`).
 
 ### Exit criteria
 

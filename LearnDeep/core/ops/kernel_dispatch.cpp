@@ -9,9 +9,41 @@
 #include <core/LAS/avx2_micro_kernels.h>
 
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace tf::dispatch {
 namespace {
+
+struct op_dtype_key {
+  std::string_view operation;
+  std::string_view dtype_name;
+
+  bool operator==(const op_dtype_key &) const = default;
+};
+
+struct op_dtype_hash {
+  std::size_t operator()(const op_dtype_key &k) const noexcept {
+    return std::hash<std::string_view>{}(k.operation) ^
+           (std::hash<std::string_view>{}(k.dtype_name) << 1);
+  }
+};
+
+std::unordered_map<op_dtype_key, custom_binary_kernel_fn, op_dtype_hash> &
+custom_binary_kernels() {
+  static std::unordered_map<op_dtype_key, custom_binary_kernel_fn,
+                            op_dtype_hash>
+      registry;
+  return registry;
+}
+
+const custom_binary_kernel_fn *
+find_custom_binary_kernel(std::string_view operation,
+                          std::string_view dtype_name) {
+  auto &registry = custom_binary_kernels();
+  auto it = registry.find(op_dtype_key{operation, dtype_name});
+  return it == registry.end() ? nullptr : &it->second;
+}
 
 template <typename Op>
 kernel_key run_binary_typed(Op /*op_tag*/, const kernel_key &key,
@@ -214,14 +246,24 @@ kernel_key resolve_binary_key(std::string_view operation,
   if (!lhs || !rhs || !out)
     throw std::runtime_error(op + ": null tensor operand");
 
-  const auto *lhs_desc = tf::dtype::descriptor_of(lhs->getDataType());
-  const auto *rhs_desc = tf::dtype::descriptor_of(rhs->getDataType());
-  const auto *out_desc = tf::dtype::descriptor_of(out->getDataType());
+  // Custom dtypes carry their identity in the runtime descriptor (name),
+  // while the compact enum bridge is the tf_custom sentinel.
+  auto operand_desc = [](const TensorBase *t) -> const tf::dtype::descriptor * {
+    if (t->getDataType() == DataType::tf_custom) {
+      const auto &desc = t->dtypeDescriptor();
+      return tf::dtype::descriptor_of(desc.name) ? &desc : nullptr;
+    }
+    return tf::dtype::descriptor_of(t->getDataType());
+  };
+  const auto *lhs_desc = operand_desc(lhs);
+  const auto *rhs_desc = operand_desc(rhs);
+  const auto *out_desc = operand_desc(out);
   if (!lhs_desc || !rhs_desc || !out_desc)
     throw std::runtime_error(op + ": unknown dtype in tensor operands");
 
   if (lhs_desc->data_type != rhs_desc->data_type ||
-      lhs_desc->data_type != out_desc->data_type)
+      lhs_desc->data_type != out_desc->data_type ||
+      lhs_desc->name != rhs_desc->name || lhs_desc->name != out_desc->name)
     throw std::runtime_error(op + ": dtype mismatch (" +
                              std::string(lhs_desc->name) + ", " +
                              std::string(rhs_desc->name) + ", " +
@@ -237,6 +279,12 @@ kernel_key resolve_binary_key(std::string_view operation,
   case DataType::tf_int64:
     implementation = kernels::add_kernel<std::float32_t>::implementation;
     break;
+  case DataType::tf_custom:
+    if (!has_custom_binary_kernel(operation, lhs_desc->name))
+      throw std::runtime_error(op + ": no kernel registered for custom dtype '" +
+                               std::string(lhs_desc->name) + "'");
+    implementation = "custom";
+    break;
   default:
     throw std::runtime_error(op + ": unsupported binary dtype '" +
                              std::string(lhs_desc->name) + "'");
@@ -249,10 +297,48 @@ kernel_key resolve_binary_key(std::string_view operation,
                     implementation};
 }
 
+bool register_custom_binary_kernel(std::string_view operation,
+                                   std::string_view dtype_name,
+                                   custom_binary_kernel_fn fn) {
+  if (!supports_binary_op(operation) || dtype_name.empty() || !fn)
+    return false;
+  const auto *desc = tf::dtype::descriptor_of(dtype_name);
+  if (!desc || desc->data_type != DataType::tf_custom)
+    return false;
+
+  auto &registry = custom_binary_kernels();
+  const op_dtype_key key{operation, dtype_name};
+  auto it = registry.find(key);
+  if (it != registry.end()) {
+    if (it->second != fn)
+      return false; // conflicting kernel registration rejected
+    return true;    // idempotent
+  }
+  registry.emplace(key, fn);
+  return true;
+}
+
+bool has_custom_binary_kernel(std::string_view operation,
+                              std::string_view dtype_name) {
+  return find_custom_binary_kernel(operation, dtype_name) != nullptr;
+}
+
 kernel_key run_binary(std::string_view operation, TensorBase *lhs,
                       TensorBase *rhs, TensorBase *out,
                       const binary_context &ctx) {
   const kernel_key key = resolve_binary_key(operation, lhs, rhs, out, ctx.dev);
+  if (key.input_dtypes[0] == DataType::tf_custom) {
+    const auto *fn = find_custom_binary_kernel(operation,
+                                               lhs->dtypeDescriptor().name);
+    if (!fn)
+      throw std::runtime_error(std::string(operation) +
+                               ": no kernel registered for custom dtype '" +
+                               std::string(lhs->dtypeDescriptor().name) + "'");
+    if (!lhs->rawData() || !rhs->rawData() || !out->rawData())
+      throw std::runtime_error(std::string(operation) + ": null storage data");
+    (*fn)(lhs, rhs, out, ctx);
+    return key;
+  }
   if (operation == tf::ops::type::add)
     return run_binary_typed(kernels::add_op{}, key, lhs, rhs, out, ctx);
   if (operation == tf::ops::type::sub)

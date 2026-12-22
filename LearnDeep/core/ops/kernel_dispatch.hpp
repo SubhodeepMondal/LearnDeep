@@ -136,6 +136,38 @@ inline kernel_key resolve_add_key(const TensorBase *lhs, const TensorBase *rhs,
   return resolve_binary_key(operation, lhs, rhs, out, dev);
 }
 
+// --- Custom dtype kernel capability registration (KAN-44 phase 7) ---
+// Registering a dtype and registering the operations it supports are separate
+// actions. Custom kernels receive type-erased TensorBase* operands and must
+// validate rawData()/shape before reading typed storage.
+using custom_binary_kernel_fn = void (*)(TensorBase *lhs, TensorBase *rhs,
+                                        TensorBase *out,
+                                        const binary_context &ctx);
+
+bool register_custom_binary_kernel(std::string_view operation,
+                                   std::string_view dtype_name,
+                                   custom_binary_kernel_fn fn);
+
+bool has_custom_binary_kernel(std::string_view operation,
+                              std::string_view dtype_name);
+
+// Convenience adapter: wraps the generic templated binary_kernel<Op, T> as a
+// custom dtype kernel (CPU, same-shape inputs).
+template <typename T, typename Op>
+inline bool register_custom_binary_op(std::string_view operation) {
+  return register_custom_binary_kernel(
+      operation, tf::dtype::name_of<T>(),
+      [](TensorBase *lhs, TensorBase *rhs, TensorBase *out,
+         const binary_context &ctx) {
+        if (!lhs->rawData() || !rhs->rawData() || !out->rawData())
+          throw std::runtime_error("Custom binary kernel: null storage data");
+        T *ptr[3] = {static_cast<T *>(lhs->rawData()),
+                     static_cast<T *>(rhs->rawData()),
+                     static_cast<T *>(out->rawData())};
+        kernels::binary_kernel<Op, T>::run(ptr, ctx);
+      });
+}
+
 // Resolves the kernel key and dispatches into the typed binary_kernel<Op, T>
 // selected by runtime operation and dtype descriptors.
 kernel_key run_binary(std::string_view operation, TensorBase *lhs,
