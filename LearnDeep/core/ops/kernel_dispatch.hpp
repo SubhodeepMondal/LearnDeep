@@ -1,6 +1,7 @@
 #ifndef LEARNDEEP_CORE_OPS_KERNEL_DISPATCH_HPP
 #define LEARNDEEP_CORE_OPS_KERNEL_DISPATCH_HPP
 
+#include <api/ops_api.h>
 #include <core/framework/NDynamicArray.h>
 #include <core/framework/tensor_dtype.hpp>
 
@@ -9,7 +10,7 @@
 #include <string_view>
 #include <type_traits>
 
-// Runtime kernel dispatch foundation (KAN-44 phase 5).
+// Runtime kernel dispatch foundation (KAN-44 phase 5/6).
 // Operation identity is independent of dtype names; kernels remain templated
 // C++ code selected from validated runtime dtype descriptors.
 namespace tf::dispatch {
@@ -36,7 +37,9 @@ struct kernel_key {
   bool operator==(const kernel_key &) const = default;
 };
 
-struct add_context {
+// Shape/broadcast/device context shared by binary elementwise kernels.
+// LearnDeep stores dim[0] as the fastest-changing axis.
+struct binary_context {
   unsigned nDimA{0};
   const unsigned *dimA{nullptr};
   unsigned nDimB{0};
@@ -45,52 +48,117 @@ struct add_context {
   device dev{device::cpu};
 };
 
+using add_context = binary_context;
+
 namespace kernels {
 
-// Generic templated elementwise add kernel (CPU, same-shape inputs).
+// Operation tags: compile-time operation identity used to select the
+// templated kernel body; runtime operation identity stays in kernel_key.
+struct add_op {
+  static constexpr std::string_view name = tf::ops::type::add;
+  template <typename T> static T apply(T a, T b) { return a + b; }
+};
+
+struct sub_op {
+  static constexpr std::string_view name = tf::ops::type::sub;
+  template <typename T> static T apply(T a, T b) { return a - b; }
+};
+
+struct mul_op {
+  static constexpr std::string_view name = tf::ops::type::mul;
+  template <typename T> static T apply(T a, T b) { return a * b; }
+};
+
+// Generic templated elementwise binary kernel (CPU, same-shape inputs).
 // Fallback for supported built-ins without an optimized specialization.
-template <typename T> struct add_kernel {
+template <typename Op, typename T> struct binary_kernel {
   static constexpr std::string_view implementation = "generic";
-  static void run(T *const *ptr, const add_context &ctx) {
+  static void run(T **ptr, const binary_context &ctx) {
     if (ctx.dev != device::cpu)
-      throw std::runtime_error("Generic add kernel supports only CPU device");
+      throw std::runtime_error("Generic binary kernel supports only CPU device");
     if (ctx.isBroadCast)
-      throw std::runtime_error("Generic add kernel does not support broadcasting");
+      throw std::runtime_error(
+          "Generic binary kernel does not support broadcasting");
     unsigned nElem = 1;
     for (unsigned i = 0; i < ctx.nDimA; ++i)
       nElem *= ctx.dimA[i];
     for (unsigned i = 0; i < nElem; ++i)
-      ptr[2][i] = ptr[0][i] + ptr[1][i];
+      ptr[2][i] = Op::template apply<T>(ptr[0][i], ptr[1][i]);
   }
 };
 
-// Explicit specialization for float64: preserves existing optimized
+// Explicit float64 specializations: preserve existing optimized
 // CPU/AVX2/CUDA backends including broadcast support.
-template <> struct add_kernel<std::float64_t> {
+template <> struct binary_kernel<add_op, std::float64_t> {
   static constexpr std::string_view implementation = "optimized_f64";
-  static void run(std::float64_t **ptr, const add_context &ctx);
+  static void run(std::float64_t **ptr, const binary_context &ctx);
 };
+
+template <> struct binary_kernel<sub_op, std::float64_t> {
+  static constexpr std::string_view implementation = "optimized_f64";
+  static void run(std::float64_t **ptr, const binary_context &ctx);
+};
+
+template <> struct binary_kernel<mul_op, std::float64_t> {
+  static constexpr std::string_view implementation = "optimized_f64";
+  static void run(std::float64_t **ptr, const binary_context &ctx);
+};
+
+template <typename T> using add_kernel = binary_kernel<add_op, T>;
+template <typename T> using sub_kernel = binary_kernel<sub_op, T>;
+template <typename T> using mul_kernel = binary_kernel<mul_op, T>;
 
 } // namespace kernels
 
-// Compile-time capability check for the elementwise add kernel set.
+// Compile-time capability check for the binary kernel set.
 template <typename T>
-constexpr bool supports_add = tf::dtype::SupportedDType<T> &&
-                              (std::is_same_v<T, std::float64_t> ||
-                               std::is_same_v<T, std::float32_t> ||
-                               std::is_same_v<T, std::int32_t> ||
-                               std::is_same_v<T, std::int64_t>);
+constexpr bool supports_binary = tf::dtype::SupportedDType<T> &&
+                                (std::is_same_v<T, std::float64_t> ||
+                                 std::is_same_v<T, std::float32_t> ||
+                                 std::is_same_v<T, std::int32_t> ||
+                                 std::is_same_v<T, std::int64_t>);
+
+template <typename T>
+constexpr bool supports_add = supports_binary<T>;
+
+// Returns true if the operation is registered in the binary dispatch set.
+bool supports_binary_op(std::string_view operation);
 
 // Validates all three operand dtype descriptors and the requested device,
 // then builds the resolved kernel key. Throws std::runtime_error on failure.
-kernel_key resolve_add_key(const TensorBase *lhs, const TensorBase *rhs,
-                           const TensorBase *out, device dev,
-                           std::string_view operation = "add");
+kernel_key resolve_binary_key(std::string_view operation,
+                              const TensorBase *lhs, const TensorBase *rhs,
+                              const TensorBase *out, device dev);
 
-// Resolves the kernel key and dispatches to add_kernel<T>::run after checking
-// runtime dtype descriptors. Returns the key (including implementation tag).
-kernel_key run_add(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
-                   const add_context &ctx, std::string_view operation = "add");
+inline kernel_key resolve_add_key(const TensorBase *lhs, const TensorBase *rhs,
+                                  const TensorBase *out, device dev,
+                                  std::string_view operation = "add") {
+  return resolve_binary_key(operation, lhs, rhs, out, dev);
+}
+
+// Resolves the kernel key and dispatches into the typed binary_kernel<Op, T>
+// selected by runtime operation and dtype descriptors.
+kernel_key run_binary(std::string_view operation, TensorBase *lhs,
+                      TensorBase *rhs, TensorBase *out,
+                      const binary_context &ctx);
+
+inline kernel_key run_add(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
+                          const binary_context &ctx,
+                          std::string_view operation = tf::ops::type::add) {
+  return run_binary(operation, lhs, rhs, out, ctx);
+}
+
+inline kernel_key run_sub(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
+                          const binary_context &ctx,
+                          std::string_view operation = tf::ops::type::sub) {
+  return run_binary(operation, lhs, rhs, out, ctx);
+}
+
+inline kernel_key run_mul(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
+                          const binary_context &ctx,
+                          std::string_view operation = tf::ops::type::mul) {
+  return run_binary(operation, lhs, rhs, out, ctx);
+}
 
 } // namespace tf::dispatch
 

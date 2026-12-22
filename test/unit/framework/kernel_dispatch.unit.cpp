@@ -48,17 +48,28 @@ TEST(KernelDispatchTest, ResolvesOptimizedAndGenericImplementations) {
   auto i32 = make_2d(DataType::tf_int32, 2, 2);
   auto i64 = make_2d(DataType::tf_int64, 2, 2);
 
-  auto k64 = tf::dispatch::resolve_add_key(f64.get(), f64.get(), f64.get(),
-                                           device::cpu);
-  EXPECT_EQ(k64.implementation, "optimized_f64");
-  EXPECT_EQ(k64.input_dtypes, (std::array<DataType, 2>{DataType::tf_float64,
-                                                       DataType::tf_float64}));
+  for (auto op : {tf::ops::type::add, tf::ops::type::sub, tf::ops::type::mul}) {
+    auto k64 = tf::dispatch::resolve_binary_key(op, f64.get(), f64.get(),
+                                                f64.get(), device::cpu);
+    EXPECT_EQ(k64.operation, op);
+    EXPECT_EQ(k64.implementation, "optimized_f64");
+    EXPECT_EQ(k64.input_dtypes,
+              (std::array<DataType, 2>{DataType::tf_float64,
+                                       DataType::tf_float64}));
 
-  for (const auto &t : {f32.get(), i32.get(), i64.get()}) {
-    auto k = tf::dispatch::resolve_add_key(t, t, t, device::cpu);
-    EXPECT_EQ(k.implementation, "generic");
-    EXPECT_EQ(k.output_dtype, k.input_dtypes[0]);
+    for (const auto &t : {f32.get(), i32.get(), i64.get()}) {
+      auto k = tf::dispatch::resolve_binary_key(op, t, t, t, device::cpu);
+      EXPECT_EQ(k.operation, op);
+      EXPECT_EQ(k.implementation, "generic");
+      EXPECT_EQ(k.output_dtype, k.input_dtypes[0]);
+    }
   }
+
+  EXPECT_FALSE(tf::dispatch::supports_binary_op("not_a_binary_op"));
+  EXPECT_THROW(tf::dispatch::resolve_binary_key("not_a_binary_op", f64.get(),
+                                                f64.get(), f64.get(),
+                                                device::cpu),
+               std::runtime_error);
 }
 
 TEST(KernelDispatchTest, RunAddDispatchesGenericTemplatedKernel) {
@@ -101,6 +112,58 @@ TEST(KernelDispatchTest, RunAddDispatchesGenericTemplatedKernel) {
     EXPECT_EQ(key.implementation, "generic");
     for (unsigned i = 0; i < 4; ++i)
       EXPECT_EQ(po->getData()[i], av[i] + bv[i]);
+  }
+}
+
+TEST(KernelDispatchTest, SubAndMulDispatchGenericAndOptimizedKernels) {
+  unsigned dims[2] = {2, 3};
+  {
+    auto a = make_2d(DataType::tf_int32, 2, 3);
+    auto b = make_2d(DataType::tf_int32, 2, 3);
+    auto out = make_2d(DataType::tf_int32, 2, 3);
+    auto *pa = static_cast<Tensor<std::int32_t> *>(a.get());
+    auto *pb = static_cast<Tensor<std::int32_t> *>(b.get());
+    auto *po = static_cast<Tensor<std::int32_t> *>(out.get());
+    std::int32_t av[6] = {10, 20, 30, 40, 50, 60};
+    std::int32_t bv[6] = {1, 2, 3, 4, 5, 6};
+    pa->initData(av);
+    pb->initData(bv);
+
+    tf::dispatch::binary_context ctx{2, dims, 2, dims, false, device::cpu};
+    auto ksub = run_sub(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(ksub.operation, "sub");
+    EXPECT_EQ(ksub.implementation, "generic");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_EQ(po->getData()[i], av[i] - bv[i]);
+
+    auto kmul = run_mul(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(kmul.operation, "mul");
+    EXPECT_EQ(kmul.implementation, "generic");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_EQ(po->getData()[i], av[i] * bv[i]);
+  }
+  {
+    auto a = make_2d(DataType::tf_float64, 2, 3);
+    auto b = make_2d(DataType::tf_float64, 2, 3);
+    auto out = make_2d(DataType::tf_float64, 2, 3);
+    auto *pa = static_cast<Tensor<std::float64_t> *>(a.get());
+    auto *pb = static_cast<Tensor<std::float64_t> *>(b.get());
+    auto *po = static_cast<Tensor<std::float64_t> *>(out.get());
+    std::float64_t av[6] = {10, 20, 30, 40, 50, 60};
+    std::float64_t bv[6] = {1, 2, 3, 4, 5, 6};
+    pa->initData(av);
+    pb->initData(bv);
+
+    tf::dispatch::binary_context ctx{2, dims, 2, dims, false, device::cpu};
+    auto ksub = run_sub(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(ksub.implementation, "optimized_f64");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_DOUBLE_EQ(po->getData()[i], av[i] - bv[i]);
+
+    auto kmul = run_mul(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(kmul.implementation, "optimized_f64");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_DOUBLE_EQ(po->getData()[i], av[i] * bv[i]);
   }
 }
 

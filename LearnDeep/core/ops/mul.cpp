@@ -5,6 +5,7 @@
 #endif
 
 // Library Headers
+#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
@@ -238,61 +239,16 @@ Opsmul::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
 void Opsmul::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-
-  KernelType kernel = get_global_kernel();
+  const KernelType kernel = get_global_kernel();
+  tf::dispatch::device dev = tf::dispatch::device::cpu;
 #ifdef ENABLE_CUDA
-  bool gpu_available = true;
+  if (kernel == KernelType::GPU || kernel == KernelType::AUTO)
+    dev = tf::dispatch::device::cuda;
 #else
-  bool gpu_available = false;
+  if (kernel == KernelType::GPU)
+    dev = tf::dispatch::device::cuda;
 #endif
-
-  switch (kernel) {
-
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_hadamard_mul_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB,
-                                            isBroadCast);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__mmul_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    break;
-
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_hadamard_mul_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB,
-                                            isBroadCast);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      cpu::__mmul_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    }
-#endif
-  break;
-  }
+  tf::dispatch::run_mul(inputs[0], inputs[1], output,
+                        tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
+                                                     isBroadCast, dev});
 }
