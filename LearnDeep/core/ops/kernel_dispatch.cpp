@@ -102,6 +102,27 @@ const tf::dtype::descriptor *operand_desc(const TensorBase *t) {
   return tf::dtype::descriptor_of(t->getDataType());
 }
 
+std::string dtype_label(DataType dt) {
+  const auto *desc = tf::dtype::descriptor_of(dt);
+  return desc ? std::string(desc->name) : std::string("unknown");
+}
+
+// Diagnostics are assembled only on failure so successful dispatch stays
+// allocation-free (KAN-44 phase 9).
+[[noreturn]] void dispatch_error(std::string_view operation, device dev,
+                                 std::string_view reason) {
+  throw std::runtime_error(std::string(operation) + std::string(reason) +
+                           " [device=" + std::string(to_string(dev)) + "; " +
+                           describe_available_implementations(operation) + "]");
+}
+
+[[noreturn]] void dispatch_error(const kernel_key &key,
+                                 const std::string &reason) {
+  throw std::runtime_error(reason + " [" + describe(key) + "; " +
+                           describe_available_implementations(key.operation) +
+                           "]");
+}
+
 template <typename Op>
 kernel_key run_binary_typed(Op /*op_tag*/, const kernel_key &key,
                             TensorBase *lhs, TensorBase *rhs, TensorBase *out,
@@ -139,12 +160,8 @@ kernel_key run_binary_typed(Op /*op_tag*/, const kernel_key &key,
     break;
   }
   default:
-    throw std::runtime_error(std::string(key.operation) +
-                             ": unsupported binary dtype '" +
-                             std::string(tf::dtype::descriptor_of(
-                                             key.input_dtypes[0])
-                                             ->name) +
-                             "'");
+    dispatch_error(key, std::string(key.operation) + ": unsupported binary dtype '" +
+                            dtype_label(key.input_dtypes[0]) + "'");
   }
   return key;
 }
@@ -419,25 +436,24 @@ bool supports_binary_op(std::string_view operation) {
 kernel_key resolve_binary_key(std::string_view operation,
                               const TensorBase *lhs, const TensorBase *rhs,
                               const TensorBase *out, device dev) {
-  const std::string op(operation);
   if (!supports_binary_op(operation))
-    throw std::runtime_error(op + ": operation not registered in binary dispatch");
+    dispatch_error(operation, dev, ": operation not registered in binary dispatch");
   if (!lhs || !rhs || !out)
-    throw std::runtime_error(op + ": null tensor operand");
+    dispatch_error(operation, dev, ": null tensor operand");
 
   const auto *lhs_desc = operand_desc(lhs);
   const auto *rhs_desc = operand_desc(rhs);
   const auto *out_desc = operand_desc(out);
   if (!lhs_desc || !rhs_desc || !out_desc)
-    throw std::runtime_error(op + ": unknown dtype in tensor operands");
+    dispatch_error(operation, dev, ": unknown dtype in tensor operands");
 
   if (lhs_desc->data_type != rhs_desc->data_type ||
       lhs_desc->data_type != out_desc->data_type ||
       lhs_desc->name != rhs_desc->name || lhs_desc->name != out_desc->name)
-    throw std::runtime_error(op + ": dtype mismatch (" +
-                             std::string(lhs_desc->name) + ", " +
-                             std::string(rhs_desc->name) + ", " +
-                             std::string(out_desc->name) + ")");
+    dispatch_error(operation, dev,
+                   ": dtype mismatch (" + std::string(lhs_desc->name) + ", " +
+                       std::string(rhs_desc->name) + ", " +
+                       std::string(out_desc->name) + ")");
 
   std::string_view implementation;
   switch (lhs_desc->data_type) {
@@ -451,13 +467,15 @@ kernel_key resolve_binary_key(std::string_view operation,
     break;
   case DataType::tf_custom:
     if (!has_custom_binary_kernel(operation, lhs_desc->name))
-      throw std::runtime_error(op + ": no kernel registered for custom dtype '" +
-                               std::string(lhs_desc->name) + "'");
+      dispatch_error(operation, dev,
+                     ": no kernel registered for custom dtype '" +
+                         std::string(lhs_desc->name) + "'");
     implementation = "custom";
     break;
   default:
-    throw std::runtime_error(op + ": unsupported binary dtype '" +
-                             std::string(lhs_desc->name) + "'");
+    dispatch_error(operation, dev,
+                   ": unsupported binary dtype '" +
+                       std::string(lhs_desc->name) + "'");
   }
 
   return kernel_key{operation,
@@ -530,26 +548,64 @@ bool supports_gradient_dtype_for_op(std::string_view operation,
   return dtype_constraints_for(operation).supports_gradient_dtype(dtype_name);
 }
 
+std::string describe(const kernel_key &key) {
+  std::string out = "operation=" + std::string(key.operation) +
+                    " input_dtypes=[";
+  for (std::size_t i = 0; i < key.input_dtypes.size(); ++i) {
+    if (i)
+      out += ", ";
+    out += dtype_label(key.input_dtypes[i]);
+  }
+  out += "] output_dtype=" + dtype_label(key.output_dtype);
+  out += " device=" + std::string(to_string(key.dev));
+  out += " implementation=" + std::string(key.implementation);
+  return out;
+}
+
+std::string describe_available_implementations(std::string_view operation) {
+  const auto contract = dtype_constraints_for(operation);
+  std::string out = "available_dtypes=[";
+  for (std::size_t i = 0; i < contract.supported_dtypes.size(); ++i) {
+    if (i)
+      out += ", ";
+    out += contract.supported_dtypes[i];
+  }
+  out += "] implementations=[";
+  if (supports_binary_op(operation) || supports_unary_op(operation)) {
+    out += "optimized_f64 (float64), generic (float32/int32/int64, cpu)";
+    for (std::string_view dt : contract.supported_dtypes) {
+      if (tf::dtype::descriptor_of(dt) &&
+          tf::dtype::descriptor_of(dt)->data_type == DataType::tf_custom) {
+        out += ", custom (" + std::string(dt) + ")";
+        break;
+      }
+    }
+  } else {
+    out += "none (legacy float64-only op)";
+  }
+  out += "]";
+  return out;
+}
+
 kernel_key resolve_unary_key(std::string_view operation,
                              const TensorBase *input, const TensorBase *out,
                              device dev) {
-  const std::string op(operation);
   if (!supports_unary_op(operation))
-    throw std::runtime_error(op + ": operation not registered in unary dispatch");
+    dispatch_error(operation, dev, ": operation not registered in unary dispatch");
   if (!input || !out)
-    throw std::runtime_error(op + ": null tensor operand");
+    dispatch_error(operation, dev, ": null tensor operand");
 
   const auto *in_desc = operand_desc(input);
   const auto *out_desc = operand_desc(out);
   if (!in_desc || !out_desc)
-    throw std::runtime_error(op + ": unknown dtype in tensor operands");
+    dispatch_error(operation, dev, ": unknown dtype in tensor operands");
   if (in_desc->data_type != out_desc->data_type ||
       in_desc->name != out_desc->name)
-    throw std::runtime_error(op + ": dtype mismatch (" +
-                             std::string(in_desc->name) + ", " +
-                             std::string(out_desc->name) + ")");
+    dispatch_error(operation, dev,
+                   ": dtype mismatch (" + std::string(in_desc->name) + ", " +
+                       std::string(out_desc->name) + ")");
   if (dev != device::cpu && dev != device::cuda)
-    throw std::runtime_error(op + ": unsupported unary device");
+    dispatch_error(operation, dev, ": unsupported unary device");
 
   std::string_view implementation;
   switch (in_desc->data_type) {
@@ -563,13 +619,15 @@ kernel_key resolve_unary_key(std::string_view operation,
     break;
   case DataType::tf_custom:
     if (!has_custom_unary_kernel(operation, in_desc->name))
-      throw std::runtime_error(op + ": no kernel registered for custom dtype '" +
-                               std::string(in_desc->name) + "'");
+      dispatch_error(operation, dev,
+                     ": no kernel registered for custom dtype '" +
+                         std::string(in_desc->name) + "'");
     implementation = "custom";
     break;
   default:
-    throw std::runtime_error(op + ": unsupported unary dtype '" +
-                             std::string(in_desc->name) + "'");
+    dispatch_error(operation, dev,
+                   ": unsupported unary dtype '" +
+                       std::string(in_desc->name) + "'");
   }
 
   return kernel_key{operation,
@@ -636,8 +694,7 @@ kernel_key run_unary_typed(Op /*op_tag*/, const kernel_key &key,
     break;
   }
   default:
-    throw std::runtime_error(std::string(key.operation) +
-                             ": unsupported unary dtype");
+    dispatch_error(key, std::string(key.operation) + ": unsupported unary dtype");
   }
   return key;
 }

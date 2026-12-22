@@ -458,3 +458,37 @@ TEST(KernelDispatchTest, DtypeContractsDescribeForwardAndGradientSupport) {
   EXPECT_FALSE(tf::dispatch::supports_gradient_dtype_for_op(tf::ops::type::add,
                                                             "contract_scalar"));
 }
+
+TEST(KernelDispatchTest, DiagnosticsReportOperationDtypeDeviceAndImplementations) {
+  const kernel_key key{tf::ops::type::add,
+                       {DataType::tf_float64, DataType::tf_float64},
+                       DataType::tf_float64,
+                       device::cuda,
+                       "optimized_f64"};
+  const std::string text = tf::dispatch::describe(key);
+  EXPECT_NE(text.find("operation=add"), std::string::npos);
+  EXPECT_NE(text.find("tf_float64"), std::string::npos);
+  EXPECT_NE(text.find("device=cuda"), std::string::npos);
+  EXPECT_NE(text.find("implementation=optimized_f64"), std::string::npos);
+
+  const std::string available =
+      tf::dispatch::describe_available_implementations(tf::ops::type::add);
+  EXPECT_NE(available.find("optimized_f64"), std::string::npos);
+  EXPECT_NE(available.find("generic"), std::string::npos);
+  EXPECT_NE(available.find("tf_float32"), std::string::npos);
+
+  unsigned dims[2] = {2, 2};
+  auto f64 = make_2d(DataType::tf_float64, 2, 2);
+  auto f32 = make_2d(DataType::tf_float32, 2, 2);
+  try {
+    run_add(f64.get(), f32.get(), f64.get(),
+            tf::dispatch::add_context{2, dims, 2, dims, false, device::cpu});
+    FAIL() << "expected dtype mismatch diagnostic";
+  } catch (const std::runtime_error &e) {
+    const std::string msg = e.what();
+    EXPECT_NE(msg.find("dtype mismatch"), std::string::npos);
+    EXPECT_NE(msg.find("device=cpu"), std::string::npos);
+    EXPECT_NE(msg.find("optimized_f64"), std::string::npos);
+    EXPECT_NE(msg.find("generic"), std::string::npos);
+  }
+}

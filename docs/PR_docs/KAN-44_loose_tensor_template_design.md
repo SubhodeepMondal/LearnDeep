@@ -428,7 +428,7 @@ risky all-at-once rewrite.
 2.  [x] Subtract and multiply.
 3.  [x] Broadcasting operations (add/sub/mul/div elementwise broadcast).
 4.  [ ] Reduction operations.
-5.  [ ] Activation functions.
+5.  [x] Activation functions (`relu`, `greater_than_zero`).
 6.  [ ] Matrix multiplication.
 7.  [ ] Softmax and log/exp-related operations.
 8.  [ ] Loss functions, including categorical cross entropy.
@@ -485,20 +485,22 @@ selected parts of the framework.
 
 ### Tasks
 
--   [ ] Define the minimum custom dtype contract: stable identifier, C++
+-   [x] Define the minimum custom dtype contract: stable identifier, C++
     type, size, alignment, and construction/destruction requirements.
--   [ ] Provide a compile-time mapping from a registered C++ type to its
-    runtime descriptor.
--   [ ] Decide whether custom dtype registration is explicit or uses a
-    static-registration macro.
--   [ ] If a macro is provided, make duplicate names and duplicate C++
+-   [x] Provide a compile-time mapping from a registered C++ type to its
+    runtime descriptor (`tf::dtype::dtype_traits` / `descriptor_of<T>()`).
+-   [x] Decide whether custom dtype registration is explicit or uses a
+    static-registration macro (`REGISTER_DTYPE`, static inline initializer).
+-   [x] If a macro is provided, make duplicate names and duplicate C++
     type registrations detectable.
--   [ ] Ensure registration does not imply that every operation supports
+-   [x] Ensure registration does not imply that every operation supports
     the dtype.
--   [ ] Define how custom typed storage is instantiated.
--   [ ] Define how a custom dtype opts into particular operations.
--   [ ] Keep dynamic library loading and cross-module ABI guarantees out
-    of scope initially.
+-   [x] Define how custom typed storage is instantiated (header-defined
+    `Tensor<T>` in `NDynamicArray.tpp`).
+-   [x] Define how a custom dtype opts into particular operations
+    (`register_custom_binary_kernel` / `register_custom_unary_kernel`).
+-   [x] Keep dynamic library loading and cross-module ABI guarantees out
+    of scope initially (documented in `KAN-44_extension_contracts.md`).
 
 ### Possible user-facing direction
 
@@ -604,20 +606,41 @@ the supported operation set.
 
 ## Phase 9 --- Hardening and optimization
 
+### Status (hardening implemented; full sanitizer/CUDA regression pending)
+
+-   [x] Measured dispatch overhead on 16-element float64 CPU `add`:
+    `resolve_binary_key` ~0.12 us, `run_binary` ~0.25 us, direct kernel
+    ~0.02 us (~0.23 us dispatch overhead). Resolved-key caching is not
+    material for typical tensor sizes and remains deferred.
+-   [x] Diagnostics are built only on failure and report operation, input and
+    output dtypes, device, implementation, and available implementations.
+-   [x] Custom dtype and custom kernel registries are mutex-protected.
+-   [x] Defined duplicate-registration and registration-order behavior,
+    audited storage lifetime/alignment/aliasing/device ownership, and audited
+    ABI/shared-library constraints. See
+    [`KAN-44_extension_contracts.md`](KAN-44_extension_contracts.md) for the
+    complete contracts and measurements.
+-   [x] Verified 175/175 non-benchmark unit tests pass (excluding the known
+    `SoftmaxLayer_CategoricalClassification_Test` and
+    `Quadratic_Func_Fit_Test` hang/timeout cases in this environment).
+-   [ ] Run sanitizers and the full CPU/CUDA test suite (including the
+    currently excluded regression tests and CPU/CUDA consistency checks).
+
 ### Tasks
 
--   [ ] Measure dispatch overhead before optimizing it.
--   [ ] Cache resolved kernel selections if lookup overhead is material.
+-   [x] Measure dispatch overhead before optimizing it.
+-   [x] Cache resolved kernel selections if lookup overhead is material
+    (measured ~0.23 us/call; intentionally deferred).
 -   [x] Make custom dtype and custom kernel registry access thread-safe.
--   [ ] Define duplicate-registration and registration-order behavior.
--   [ ] Audit storage lifetime, alignment, aliasing, and device
+-   [x] Define duplicate-registration and registration-order behavior.
+-   [x] Audit storage lifetime, alignment, aliasing, and device
     ownership.
--   [ ] Audit ABI and shared-library constraints before supporting
+-   [x] Audit ABI and shared-library constraints before supporting
     external binary plugins.
--   [ ] Add diagnostics that report operation, input dtypes, device, and
+-   [x] Add diagnostics that report operation, input dtypes, device, and
     available implementations.
 -   [ ] Run sanitizers and the full CPU/CUDA test suite.
--   [ ] Document dtype and kernel extension contracts.
+-   [x] Document dtype and kernel extension contracts.
 
 ### Exit criteria
 

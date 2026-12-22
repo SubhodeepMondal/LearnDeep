@@ -6,6 +6,7 @@
 #include <core/framework/tensor_dtype.hpp>
 
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -80,10 +81,14 @@ template <typename Op, typename T> struct binary_kernel {
   static constexpr std::string_view implementation = "generic";
   static void run(T **ptr, const binary_context &ctx) {
     if (ctx.dev != device::cpu)
-      throw std::runtime_error("Generic binary kernel supports only CPU device");
+      throw std::runtime_error(std::string(Op::name) +
+                               ": generic binary kernel supports only CPU device (requested " +
+                               std::string(to_string(ctx.dev)) + ")");
     if (ctx.isBroadCast)
       throw std::runtime_error(
-          "Generic binary kernel does not support broadcasting");
+          std::string(Op::name) +
+          ": generic binary kernel does not support broadcasting (float64 "
+          "optimized specialization does)");
     unsigned nElem = 1;
     for (unsigned i = 0; i < ctx.nDimA; ++i)
       nElem *= ctx.dimA[i];
@@ -147,6 +152,12 @@ bool supports_dtype_for_op(std::string_view operation,
 
 bool supports_gradient_dtype_for_op(std::string_view operation,
                                     std::string_view dtype_name);
+
+// Human-readable diagnostics for dispatch failures (KAN-44 phase 9):
+// reports operation, input/output dtypes, device, implementation, and the
+// registered capabilities available for that operation.
+std::string describe(const kernel_key &key);
+std::string describe_available_implementations(std::string_view operation);
 
 // Validates all three operand dtype descriptors and the requested device,
 // then builds the resolved kernel key. Throws std::runtime_error on failure.
@@ -249,7 +260,9 @@ template <typename Op, typename T> struct unary_kernel {
   static constexpr std::string_view implementation = "generic";
   static void run(T **ptr, const unary_context &ctx) {
     if (ctx.dev != device::cpu)
-      throw std::runtime_error("Generic unary kernel supports only CPU device");
+      throw std::runtime_error(std::string(Op::name) +
+                               ": generic unary kernel supports only CPU device (requested " +
+                               std::string(to_string(ctx.dev)) + ")");
     for (unsigned i = 0; i < ctx.nElem; ++i)
       ptr[1][i] = Op::template apply<T>(ptr[0][i]);
   }
