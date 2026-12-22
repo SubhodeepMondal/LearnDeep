@@ -40,5 +40,9 @@ OpsManager::createBehavior(std::string_view name,
     LOG(ERROR) << "Factory for ops '" << type_name << "' returned no ops.\n";
     return nullptr;
   }
+
+  // Store config before validation so both built-ins and custom ops can read it.
+  created->setConfig(config);
+  created->configure(created->getConfig());
   return created;
 }

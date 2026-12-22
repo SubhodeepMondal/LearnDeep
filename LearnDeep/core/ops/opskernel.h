@@ -253,7 +253,6 @@ public:
 };
 
 class Opspower : public Ops {
-  unsigned exponent;
 
   std::vector<Tensor<std::float64_t> *> inputs; // inputs for the op
   Tensor<std::float64_t> *output;               // output for the op
@@ -277,8 +276,6 @@ public:
   void computeGrad();
 
   void initializeinputs(Tensor<std::float64_t> **inputs);
-
-  void configure(const tf::ops::config &config) override;
 
   void initializeoutput(Tensor<std::float64_t> *output);
 
@@ -305,13 +302,10 @@ public:
 
 class Opsreducesum : public Ops {
   bool first_init = true;
-  bool keep_dims = false;
-  unsigned no_of_reduction_dim{0};
   bool isFirstRun = true;
   unsigned *arr{nullptr};
   std::float64_t *temp_input{nullptr};
   std::float64_t *temp_output{nullptr};
-  std::vector<unsigned> reduction_dims;
   std::vector<Tensor<std::float64_t> *> inputs;
   Tensor<std::float64_t> *output;
   Tensor<std::float64_t> *incoming_gradient;
@@ -344,7 +338,6 @@ public:
 };
 
 class Opsscale : public Ops {
-  std::float64_t scale_factor[1];
 
   std::vector<Tensor<std::float64_t> *> inputs;
   Tensor<std::float64_t> *output;
@@ -375,7 +368,6 @@ public:
   std::vector<Tensor<std::float64_t> *>
   getAllOutgoingGradientTensors() override;
   void initializeinputs(Tensor<std::float64_t> **inputs) override;
-  void configure(const tf::ops::config &config) override;
   void initializeoutput(Tensor<std::float64_t> *outputs) override;
 
   std::vector<Tensor<std::float64_t> *> getinputs() override { return inputs; }
@@ -532,8 +524,6 @@ public:
 
 class Opssoftmax : public Ops {
   std::vector<Tensor<std::float64_t> *> inputs;
-  unsigned axis;
-  unsigned *arr;
   Tensor<std::float64_t> *output;
   Tensor<std::float64_t> *incoming_gradient;
   std::vector<Tensor<std::float64_t> *> outgoing_gradients;
@@ -557,7 +547,6 @@ public:
     return grads;
   }
   void initializeinputs(Tensor<std::float64_t> **inputs);
-  void configure(const tf::ops::config &config) override;
   void initializeoutput(Tensor<std::float64_t> *output);
   std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
   Tensor<std::float64_t> *getoutput() { return output; }

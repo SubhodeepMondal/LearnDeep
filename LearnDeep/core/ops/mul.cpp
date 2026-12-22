@@ -141,10 +141,12 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
 
     if (!singleton_axes.empty()) {
       tf::ops::config singleton_cfg;
+      singleton_cfg.set(std::string(tf::ops::parameter::keep_dims), true);
       singleton_cfg.set(std::string(tf::ops::parameter::reduction_dims),
                         singleton_axes);
-      Opsreducesum *reduce_keep_dims = new Opsreducesum(true);
-      reduce_keep_dims->configure(singleton_cfg);
+      Opsreducesum *reduce_keep_dims = new Opsreducesum();
+      reduce_keep_dims->setConfig(singleton_cfg);
+      reduce_keep_dims->configure(reduce_keep_dims->getConfig());
       reduce_keep_dims->initializeinputs(&input_gradient);
       Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
       reduce_keep_dims->initializeoutput(reduced);
@@ -166,7 +168,8 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       trailing_cfg.set(std::string(tf::ops::parameter::reduction_dims),
                        trailing_axes);
       Opsreducesum *reduce_trailing_dims = new Opsreducesum();
-      reduce_trailing_dims->configure(trailing_cfg);
+      reduce_trailing_dims->setConfig(trailing_cfg);
+      reduce_trailing_dims->configure(reduce_trailing_dims->getConfig());
       reduce_trailing_dims->initializeinputs(&input_gradient);
       Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
       reduce_trailing_dims->initializeoutput(reduced);

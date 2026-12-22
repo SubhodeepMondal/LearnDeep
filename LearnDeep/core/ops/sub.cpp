@@ -111,7 +111,8 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
     reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
                       this->broadCastAxies);
     Opsreducesum *opsreducesum = new Opsreducesum();
-    opsreducesum->configure(reduction_cfg);
+    opsreducesum->setConfig(reduction_cfg);
+    opsreducesum->configure(opsreducesum->getConfig());
     opsreducesum->initializeinputs(&this->incoming_gradient);
     opsreducesum->initializeoutput(reduction_result);
 

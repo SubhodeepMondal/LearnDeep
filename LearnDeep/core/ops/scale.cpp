@@ -10,18 +10,9 @@
 #include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::scale,
-             [](const tf::ops::config &config) -> tf::ops::behavior * {
-               tf::ops::behavior *op = new Opsscale{};
-               op->configure(config);
-               return op;
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsscale{};
              });
-
-void Opsscale::configure(const tf::ops::config &config) {
-  const double *value =
-      config.getAs<double>(std::string(tf::ops::parameter::scale));
-  if (value)
-    this->scale_factor[0] = *value;
-}
 
 void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                   std::string function_name, unsigned *ui_arr,
@@ -76,11 +67,13 @@ void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
 
 void Opsscale::compute() {
   unsigned *arr;
+  std::float64_t scale_factor =
+      this->param_or<double>(tf::ops::parameter::scale, 1.0);
 
   arr = new unsigned[inputs[0]->getNoOfDimensions()];
 
   recursive_iterator(inputs[0]->getNoOfDimensions() - 1, arr,
-                     "matrix_scaler_multiplication", NULL, scale_factor, NULL);
+                     "matrix_scaler_multiplication", NULL, &scale_factor, NULL);
   delete[] arr;
 }
 
@@ -139,9 +132,10 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   // graph setup for d/dx[i] * z'
   tf::ops::config scale_cfg;
   scale_cfg.set(std::string(tf::ops::parameter::scale),
-                static_cast<std::float64_t>(this->scale_factor[0]));
+                this->param_or<double>(tf::ops::parameter::scale, 1.0));
   Opsscale *ops_scale = new Opsscale();
-  ops_scale->configure(scale_cfg);
+  ops_scale->setConfig(scale_cfg);
+  ops_scale->configure(ops_scale->getConfig());
 
   // input initialization
   ops_scale->initializeinputs(&this->incoming_gradient);

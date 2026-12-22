@@ -10,9 +10,9 @@
 - [x] Phase 1 - Validation of committed refactor
 - [x] Phase 2 - Custom ops extension example + test
 - [x] Phase 3 - Cleanup / consistency
-- [x] Phase 4 - Raw-pointer ownership / exception-safety hardening
-- [x] Phase 5 - Internal execution coordinator (dedupe orchestration)
-- [x] Phase 6 - Config-driven op parameter initialization
+- [ ] Phase 4 - Raw-pointer ownership / exception-safety hardening
+- [ ] Phase 5 - Internal execution coordinator (dedupe orchestration)
+- [ ] Phase 6 - Config-driven op parameter initialization
 
 ## Completed phases
 
@@ -38,29 +38,6 @@
 ### Phase 3 - Cleanup / consistency (done)
 - Deduped repeated `opskernel.h` includes in op implementations.
 - Build + unit tests passed (no benchmark).
-
-### Phase 4 - Raw-pointer ownership / exception-safety hardening (done)
-- `OpsManager::createBehavior()` returns `std::unique_ptr<tf::ops::behavior>`; factories keep the raw-pointer contract and are wrapped at the manager boundary.
-- `ops_api.cpp` holds ops, outputs, and `mean` temporaries in `unique_ptr`s until explicit handoff; eager wrapper construction no longer leaks if it throws.
-- Graph handoff still uses the existing raw `Ops*` API: `release()` happens only after wiring succeeds.
-- Unit/custom ops tests updated for the new return type; custom CMake now discards stale cached framework library paths when the build directory changes.
-- Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
-
-### Phase 5 - Internal execution coordinator (done)
-- Added an internal `execute(execution_request&)` in `ops_api.cpp` covering creation, input/output binding, output allocation, eager/graph dispatch, node/edge wiring, and ownership handoff.
-- Migrated binary/unary wrappers, `matmul`, `pow`, `scale`, `softmax`, and `reducesum` to the coordinator; output-shape overrides and parameter binding remain request hooks.
-- `mean` remains composed: its intermediate tensor is graph-owned in graph mode and needs different lifetime handling than a returned public tensor.
-- Validation: build with `-j $(nproc)`, `OpsRegistryTest` (4/4), custom suite (6/6), full non-benchmark suite (150/150).
-
-### Phase 6 - Config-driven op parameter initialization (done)
-- Added `tf::ops::parameter::reduction_dims` and `std::vector<unsigned>` support to `tf::ops::config`.
-- Added a single generic `behavior::configure(const config&)` hook; removed op-specific setters from the public base interface.
-- `pow`, `scale`, `softmax`, and `reducesum` registrations configure semantic parameters from config; API wrappers now pass exponent/scale/axis/reduction dims through config.
-- `mean` passes keep_dims + reduction axes and scale through config for its two composed ops.
-- Internal gradient-graph code now configures `Opsreducesum` reduction dims, `Opspower` exponent, `Opssoftmax` axis, and `Opsscale` factor through `tf::ops::config`; the redundant `initializeReductionDims()`, `initializeExpoent()`, `initializeAxis()`, and `initializeScale()` setters and all their call sites were removed.
-- No class-specific parameter setters remain; `configure(const config&)` is the single hook and the base interface does not grow per parameter.
-- Added `OpsRegistryTest.BuiltInOpReadsSemanticConfig`.
-- Validation: build with `-j $(nproc)`, focused op/registry tests (24/24), custom suite (6/6), full non-benchmark suite (151/151). One earlier full run hit the pre-existing flaky `MathTest.MatrixSubtraction_GraphGradient_Test_6`; it passed 3/3 in isolation and the rerun was clean.
 
 ## Planned phases (architectural follow-up)
 
@@ -106,9 +83,8 @@
 **Validation:** build + full non-benchmark ctest + custom tests.
 
 ## Notes / risks
-- Semantic op parameters now flow through `tf::ops::config`; `initializeinputs()`/`initializeoutput()` remain the execution bindings. Class-specific setters are only used by internal gradient-graph construction.
 - Ops behavior instances are runtime-owned (graph owns after successful wiring; eager path owns until compute completes).
+- `tf::ops::behavior` owns `config_`; manager calls `setConfig()` then `configure()` for validation/normalization. Built-in ops read params via `param/param_or` (no duplicated parameter fields). `tf::tensor` removed from `OpsParameterValue` as unused.
 - `mean` remains composed (no dedicated mean op class/registration) unless separated later.
 - Custom ops currently have same internal-header/ABI caveat as custom layers; no public op-by-name dispatch handle/API yet.
 - Graph currently stores raw `Ops*`; unique_ptr graph ownership is a larger follow-up.
-- `MathTest.MatrixSubtraction_GraphGradient_Test_6` is intermittently flaky in full-suite runs (passes in isolation); this predates KAN-42 changes.

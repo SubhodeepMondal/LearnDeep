@@ -108,6 +108,19 @@ TEST(OpsRegistryTest, BuiltInOpReadsSemanticConfig) {
   EXPECT_DOUBLE_EQ(output.getData()[1], -5.0);
 }
 
+TEST(OpsRegistryTest, BehaviorStoresConfig) {
+  tf::ops::config config;
+  config.set(std::string(tf::ops::parameter::scale), 3.0);
+
+  auto op = OpsManager::instance().createBehavior(tf::ops::type::scale, config);
+  ASSERT_NE(op, nullptr);
+
+  const double *scale =
+      op->getConfig().getAs<double>(std::string(tf::ops::parameter::scale));
+  ASSERT_NE(scale, nullptr);
+  EXPECT_DOUBLE_EQ(*scale, 3.0);
+}
+
 TEST(OpsRegistryTest, UnknownOpsReturnsNull) {
   EXPECT_FALSE(OpsManager::instance().createBehavior("not_a_registered_op"));
 }
