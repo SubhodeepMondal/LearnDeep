@@ -30,6 +30,24 @@ struct execution_request {
   unsigned out_n_dims{0};
 };
 
+static owned_tensor allocate_output_tensor(DataType dt_type, unsigned nDim,
+                                           const unsigned *dims,
+                                           const char *op_name) {
+  const auto *desc = tf::dtype::descriptor_of(dt_type);
+  if (!desc) {
+    LOG(ERROR) << "Unknown dtype while allocating output for " << op_name;
+    return nullptr;
+  }
+  switch (dt_type) {
+  case DataType::tf_float64:
+    return std::make_unique<Tensor<std::float64_t>>(nDim, dims, dt_type);
+  default:
+    LOG(ERROR) << "Unsupported output dtype '" << desc->name << "' for "
+               << op_name << " (float64-only kernel path)";
+    return nullptr;
+  }
+}
+
 // Builds the public tensor wrapper before dropping the local owning pointer,
 // so a throwing wrapper construction cannot leak an eager output tensor.
 tf::tensor take_eager_output(DataType dt_type, owned_tensor &out) {
@@ -54,10 +72,13 @@ tf::tensor execute(execution_request &request) {
     return {};
 
   Tensor<std::float64_t> *first_input = request.inputs.front();
-  owned_tensor out = std::make_unique<Tensor<std::float64_t>>(
+  owned_tensor out = allocate_output_tensor(
+      request.dt_type,
       request.out_n_dims ? request.out_n_dims : first_input->getNoOfDimensions(),
       request.out_dims ? request.out_dims : first_input->getDimensions(),
-      request.dt_type);
+      request.op_name ? request.op_name : "operation");
+  if (!out)
+    return {};
 
   op->initializeinputs(request.inputs.data());
   op->initializeoutput(out.get());
