@@ -9,6 +9,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -88,8 +89,8 @@ TEST(KernelDispatchTest, ResolvesOptimizedAndGenericImplementations) {
     EXPECT_EQ(k64.operation, op);
     EXPECT_EQ(k64.implementation, "optimized_f64");
     EXPECT_EQ(k64.input_dtypes,
-              (std::array<DataType, 2>{DataType::tf_float64,
-                                       DataType::tf_float64}));
+              (std::vector<DataType>{DataType::tf_float64,
+                                     DataType::tf_float64}));
 
     for (const auto &t : {f32.get(), i32.get(), i64.get()}) {
       auto k = tf::dispatch::resolve_binary_key(op, t, t, t, device::cpu);
@@ -280,6 +281,53 @@ TEST(KernelDispatchTest, RejectsInvalidDtypesDevicesAndBroadcast) {
 #endif
 }
 
+TEST(KernelDispatchTest, UnaryDispatchesGenericAndOptimizedKernels) {
+  unsigned dims[2] = {2, 3};
+  {
+    auto input = make_2d(DataType::tf_int32, 2, 3);
+    auto output = make_2d(DataType::tf_int32, 2, 3);
+    auto *in = static_cast<Tensor<std::int32_t> *>(input.get());
+    auto *out = static_cast<Tensor<std::int32_t> *>(output.get());
+    std::int32_t values[6] = {-2, -1, 0, 1, 2, 3};
+    in->initData(values);
+
+    tf::dispatch::unary_context ctx{2, dims, 6, device::cpu};
+    auto relu_key =
+        tf::dispatch::run_relu(input.get(), output.get(), ctx);
+    EXPECT_EQ(relu_key.implementation, "generic");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_EQ(out->getData()[i], values[i] > 0 ? values[i] : 0);
+
+    auto gt_key =
+        tf::dispatch::run_greater_than_zero(input.get(), output.get(), ctx);
+    EXPECT_EQ(gt_key.implementation, "generic");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_EQ(out->getData()[i], values[i] > 0 ? 1 : 0);
+  }
+  {
+    auto input = make_2d(DataType::tf_float64, 2, 3);
+    auto output = make_2d(DataType::tf_float64, 2, 3);
+    auto *in = static_cast<Tensor<std::float64_t> *>(input.get());
+    auto *out = static_cast<Tensor<std::float64_t> *>(output.get());
+    std::float64_t values[6] = {-2, -1, 0, 1, 2, 3};
+    in->initData(values);
+
+    tf::dispatch::unary_context ctx{2, dims, 6, device::cpu};
+    auto relu_key =
+        tf::dispatch::run_relu(input.get(), output.get(), ctx);
+    EXPECT_EQ(relu_key.implementation, "optimized_f64");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_DOUBLE_EQ(out->getData()[i], values[i] > 0 ? values[i] : 0);
+  }
+
+  auto input = make_2d(DataType::tf_float32, 2, 3);
+  auto output = make_2d(DataType::tf_float64, 2, 3);
+  tf::dispatch::unary_context ctx{2, dims, 6, device::cpu};
+  EXPECT_THROW(tf::dispatch::run_relu(input.get(), output.get(), ctx),
+               std::runtime_error);
+  EXPECT_FALSE(tf::dispatch::supports_unary_op("not_a_unary_op"));
+}
+
 TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
   EXPECT_EQ(tf::dtype::descriptor_of("dispatch_scalar")->data_type,
             DataType::tf_custom);
@@ -323,8 +371,9 @@ TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
   EXPECT_EQ(key.operation, tf::ops::type::add);
   EXPECT_EQ(key.implementation, "custom");
   EXPECT_EQ(key.output_dtype, DataType::tf_custom);
-  EXPECT_EQ(key.input_dtypes, (std::array<DataType, 2>{DataType::tf_custom,
-                                                       DataType::tf_custom}));
+  EXPECT_EQ(key.input_dtypes,
+            (std::vector<DataType>{DataType::tf_custom,
+                                   DataType::tf_custom}));
   for (unsigned i = 0; i < 4; ++i)
     EXPECT_EQ(out.getData()[i].value, av[i].value + bv[i].value);
 

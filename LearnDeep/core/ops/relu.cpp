@@ -8,6 +8,7 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include "kernel_dispatch.hpp"
 #include <api/ops_api.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
@@ -18,12 +19,15 @@ REGISTER_OPS(tf::ops::type::relu,
              });
 
 void Opsrelu::compute() {
-  std::float64_t *ptr[2];
-  ptr[0] = this->inputs[0]->getData();
-  ptr[1] = this->output->getData();
-
-  this->kernel_dispatch(ptr, this->inputs[0]->getNoOfDimensions(),
-                        this->inputs[0]->getDimensions());
+  unsigned nElem = 1;
+  for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
+    nElem *= this->inputs[0]->getDimensions()[i];
+  tf::dispatch::unary_context ctx{
+      this->inputs[0]->getNoOfDimensions(),
+      this->inputs[0]->getDimensions(),
+      nElem,
+      tf::dispatch::device::cpu};
+  tf::dispatch::run_relu(this->inputs[0], this->output, ctx);
 }
 
 void Opsrelu::addGradGraph(Graph *gradient_graph) {

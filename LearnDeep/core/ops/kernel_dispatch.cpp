@@ -37,12 +37,38 @@ custom_binary_kernels() {
   return registry;
 }
 
+std::unordered_map<op_dtype_key, custom_unary_kernel_fn, op_dtype_hash> &
+custom_unary_kernels() {
+  static std::unordered_map<op_dtype_key, custom_unary_kernel_fn,
+                            op_dtype_hash>
+      registry;
+  return registry;
+}
+
 const custom_binary_kernel_fn *
 find_custom_binary_kernel(std::string_view operation,
                           std::string_view dtype_name) {
   auto &registry = custom_binary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
   return it == registry.end() ? nullptr : &it->second;
+}
+
+const custom_unary_kernel_fn *
+find_custom_unary_kernel(std::string_view operation,
+                         std::string_view dtype_name) {
+  auto &registry = custom_unary_kernels();
+  auto it = registry.find(op_dtype_key{operation, dtype_name});
+  return it == registry.end() ? nullptr : &it->second;
+}
+
+// Custom dtypes carry their identity in the runtime descriptor (name),
+// while the compact enum bridge is the tf_custom sentinel.
+const tf::dtype::descriptor *operand_desc(const TensorBase *t) {
+  if (t->getDataType() == DataType::tf_custom) {
+    const auto &desc = t->dtypeDescriptor();
+    return tf::dtype::descriptor_of(desc.name) ? &desc : nullptr;
+  }
+  return tf::dtype::descriptor_of(t->getDataType());
 }
 
 template <typename Op>
@@ -286,6 +312,74 @@ void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
   }
 }
 
+void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
+    std::float64_t **ptr, const unary_context &ctx) {
+  if (ctx.dev == device::cuda) {
+#ifdef ENABLE_CUDA
+    double *d_arr[2] = {reinterpret_cast<double *>(ptr[0]),
+                        reinterpret_cast<double *>(ptr[1])};
+    gpu::gpu_mat_relu_f64(d_arr, ctx.nDim, ctx.dims);
+#else
+    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
+#endif
+    return;
+  }
+
+  const KernelType kernel = get_global_kernel();
+  switch (kernel) {
+  case KernelType::GPU:
+    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+  case KernelType::AVX2:
+    if (!__builtin_cpu_supports("avx2"))
+      throw std::runtime_error("AVX2 not supported on this CPU");
+    avx2::avx2_relu_f64(ptr, ctx.nDim, ctx.dims);
+    break;
+  case KernelType::CPU_SCALAR:
+    cpu::__mrelu(ptr, ctx.nDim, ctx.dims);
+    break;
+  case KernelType::AUTO:
+  default:
+    if (__builtin_cpu_supports("avx2"))
+      avx2::avx2_relu_f64(ptr, ctx.nDim, ctx.dims);
+    else
+      cpu::__mrelu(ptr, ctx.nDim, ctx.dims);
+    break;
+  }
+}
+
+void kernels::unary_kernel<kernels::greater_than_zero_op,
+                           std::float64_t>::run(std::float64_t **ptr,
+                                                const unary_context &ctx) {
+  if (ctx.dev == device::cuda)
+    throw std::runtime_error(
+        "greater_than_zero: CUDA kernel is not implemented");
+
+  const KernelType kernel = get_global_kernel();
+  switch (kernel) {
+  case KernelType::GPU:
+    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+  case KernelType::AVX2:
+    if (!__builtin_cpu_supports("avx2"))
+      throw std::runtime_error("AVX2 not supported on this CPU");
+    avx2::avx2_greater_than_zero_f64(ptr,
+                                      const_cast<unsigned *>(ctx.dims),
+                                      ctx.nDim);
+    break;
+  case KernelType::CPU_SCALAR:
+    cpu::__mgreaterthanzero(ptr, ctx.dims, ctx.nDim);
+    break;
+  case KernelType::AUTO:
+  default:
+    if (__builtin_cpu_supports("avx2"))
+      avx2::avx2_greater_than_zero_f64(ptr,
+                                        const_cast<unsigned *>(ctx.dims),
+                                        ctx.nDim);
+    else
+      cpu::__mgreaterthanzero(ptr, ctx.dims, ctx.nDim);
+    break;
+  }
+}
+
 bool supports_binary_op(std::string_view operation) {
   return operation == tf::ops::type::add || operation == tf::ops::type::sub ||
          operation == tf::ops::type::mul || operation == tf::ops::type::div;
@@ -300,15 +394,6 @@ kernel_key resolve_binary_key(std::string_view operation,
   if (!lhs || !rhs || !out)
     throw std::runtime_error(op + ": null tensor operand");
 
-  // Custom dtypes carry their identity in the runtime descriptor (name),
-  // while the compact enum bridge is the tf_custom sentinel.
-  auto operand_desc = [](const TensorBase *t) -> const tf::dtype::descriptor * {
-    if (t->getDataType() == DataType::tf_custom) {
-      const auto &desc = t->dtypeDescriptor();
-      return tf::dtype::descriptor_of(desc.name) ? &desc : nullptr;
-    }
-    return tf::dtype::descriptor_of(t->getDataType());
-  };
   const auto *lhs_desc = operand_desc(lhs);
   const auto *rhs_desc = operand_desc(rhs);
   const auto *out_desc = operand_desc(out);
@@ -375,6 +460,140 @@ bool register_custom_binary_kernel(std::string_view operation,
 bool has_custom_binary_kernel(std::string_view operation,
                               std::string_view dtype_name) {
   return find_custom_binary_kernel(operation, dtype_name) != nullptr;
+}
+
+bool supports_unary_op(std::string_view operation) {
+  return operation == tf::ops::type::relu ||
+         operation == tf::ops::type::greater_than_zero;
+}
+
+kernel_key resolve_unary_key(std::string_view operation,
+                             const TensorBase *input, const TensorBase *out,
+                             device dev) {
+  const std::string op(operation);
+  if (!supports_unary_op(operation))
+    throw std::runtime_error(op + ": operation not registered in unary dispatch");
+  if (!input || !out)
+    throw std::runtime_error(op + ": null tensor operand");
+
+  const auto *in_desc = operand_desc(input);
+  const auto *out_desc = operand_desc(out);
+  if (!in_desc || !out_desc)
+    throw std::runtime_error(op + ": unknown dtype in tensor operands");
+  if (in_desc->data_type != out_desc->data_type ||
+      in_desc->name != out_desc->name)
+    throw std::runtime_error(op + ": dtype mismatch (" +
+                             std::string(in_desc->name) + ", " +
+                             std::string(out_desc->name) + ")");
+  if (dev != device::cpu && dev != device::cuda)
+    throw std::runtime_error(op + ": unsupported unary device");
+
+  std::string_view implementation;
+  switch (in_desc->data_type) {
+  case DataType::tf_float64:
+    implementation = "optimized_f64";
+    break;
+  case DataType::tf_float32:
+  case DataType::tf_int32:
+  case DataType::tf_int64:
+    implementation = "generic";
+    break;
+  case DataType::tf_custom:
+    if (!has_custom_unary_kernel(operation, in_desc->name))
+      throw std::runtime_error(op + ": no kernel registered for custom dtype '" +
+                               std::string(in_desc->name) + "'");
+    implementation = "custom";
+    break;
+  default:
+    throw std::runtime_error(op + ": unsupported unary dtype '" +
+                             std::string(in_desc->name) + "'");
+  }
+
+  return kernel_key{operation,
+                    {in_desc->data_type},
+                    out_desc->data_type,
+                    dev,
+                    implementation};
+}
+
+bool register_custom_unary_kernel(std::string_view operation,
+                                  std::string_view dtype_name,
+                                  custom_unary_kernel_fn fn) {
+  if (!supports_unary_op(operation) || dtype_name.empty() || !fn)
+    return false;
+  const auto *desc = tf::dtype::descriptor_of(dtype_name);
+  if (!desc || desc->data_type != DataType::tf_custom)
+    return false;
+
+  auto &registry = custom_unary_kernels();
+  const op_dtype_key key{operation, dtype_name};
+  auto it = registry.find(key);
+  if (it != registry.end())
+    return it->second == fn;
+  registry.emplace(key, fn);
+  return true;
+}
+
+bool has_custom_unary_kernel(std::string_view operation,
+                             std::string_view dtype_name) {
+  return find_custom_unary_kernel(operation, dtype_name) != nullptr;
+}
+
+template <typename Op>
+kernel_key run_unary_typed(Op /*op_tag*/, const kernel_key &key,
+                           TensorBase *input, TensorBase *out,
+                           const unary_context &ctx) {
+  if (!input->rawData() || !out->rawData())
+    throw std::runtime_error(std::string(key.operation) + ": null storage data");
+
+  switch (key.input_dtypes[0]) {
+  case DataType::tf_float64: {
+    std::float64_t *ptr[2] = {static_cast<std::float64_t *>(input->rawData()),
+                              static_cast<std::float64_t *>(out->rawData())};
+    kernels::unary_kernel<Op, std::float64_t>::run(ptr, ctx);
+    break;
+  }
+  case DataType::tf_float32: {
+    std::float32_t *ptr[2] = {static_cast<std::float32_t *>(input->rawData()),
+                              static_cast<std::float32_t *>(out->rawData())};
+    kernels::unary_kernel<Op, std::float32_t>::run(ptr, ctx);
+    break;
+  }
+  case DataType::tf_int32: {
+    std::int32_t *ptr[2] = {static_cast<std::int32_t *>(input->rawData()),
+                            static_cast<std::int32_t *>(out->rawData())};
+    kernels::unary_kernel<Op, std::int32_t>::run(ptr, ctx);
+    break;
+  }
+  case DataType::tf_int64: {
+    std::int64_t *ptr[2] = {static_cast<std::int64_t *>(input->rawData()),
+                            static_cast<std::int64_t *>(out->rawData())};
+    kernels::unary_kernel<Op, std::int64_t>::run(ptr, ctx);
+    break;
+  }
+  default:
+    throw std::runtime_error(std::string(key.operation) +
+                             ": unsupported unary dtype");
+  }
+  return key;
+}
+
+kernel_key run_unary(std::string_view operation, TensorBase *input,
+                     TensorBase *out, const unary_context &ctx) {
+  const kernel_key key = resolve_unary_key(operation, input, out, ctx.dev);
+  if (key.input_dtypes[0] == DataType::tf_custom) {
+    const auto *fn =
+        find_custom_unary_kernel(operation, input->dtypeDescriptor().name);
+    if (!fn)
+      throw std::runtime_error(std::string(operation) +
+                               ": no kernel registered for custom dtype '" +
+                               std::string(input->dtypeDescriptor().name) + "'");
+    (*fn)(input, out, ctx);
+    return key;
+  }
+  if (operation == tf::ops::type::relu)
+    return run_unary_typed(kernels::relu_op{}, key, input, out, ctx);
+  return run_unary_typed(kernels::greater_than_zero_op{}, key, input, out, ctx);
 }
 
 kernel_key run_binary(std::string_view operation, TensorBase *lhs,

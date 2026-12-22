@@ -5,10 +5,10 @@
 #include <core/framework/NDynamicArray.h>
 #include <core/framework/tensor_dtype.hpp>
 
-#include <array>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 // Runtime kernel dispatch foundation (KAN-44 phase 5/6).
 // Operation identity is independent of dtype names; kernels remain templated
@@ -29,7 +29,7 @@ inline std::string_view to_string(device dev) {
 
 struct kernel_key {
   std::string_view operation;
-  std::array<DataType, 2> input_dtypes;
+  std::vector<DataType> input_dtypes; // n-ary: 1 for unary, 2 for binary
   DataType output_dtype;
   device dev{device::cpu};
   std::string_view implementation;
@@ -207,6 +207,99 @@ inline kernel_key run_div(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
                           const binary_context &ctx,
                           std::string_view operation = tf::ops::type::div) {
   return run_binary(operation, lhs, rhs, out, ctx);
+}
+
+// --- Unary elementwise dispatch (KAN-44 phase 6) ---
+// Dimensions are raw dims (dim[0] fastest-changing); nElem is the validated
+// element count shared by input and output storage.
+struct unary_context {
+  unsigned nDim{0};
+  const unsigned *dims{nullptr};
+  unsigned nElem{0};
+  device dev{device::cpu};
+};
+
+namespace kernels {
+
+struct relu_op {
+  static constexpr std::string_view name = tf::ops::type::relu;
+  template <typename T> static T apply(T a) { return a > T{} ? a : T{}; }
+};
+
+struct greater_than_zero_op {
+  static constexpr std::string_view name = tf::ops::type::greater_than_zero;
+  template <typename T> static T apply(T a) { return a > T{} ? T{1} : T{0}; }
+};
+
+// Generic templated unary kernel (CPU) for supported built-ins.
+template <typename Op, typename T> struct unary_kernel {
+  static constexpr std::string_view implementation = "generic";
+  static void run(T **ptr, const unary_context &ctx) {
+    if (ctx.dev != device::cpu)
+      throw std::runtime_error("Generic unary kernel supports only CPU device");
+    for (unsigned i = 0; i < ctx.nElem; ++i)
+      ptr[1][i] = Op::template apply<T>(ptr[0][i]);
+  }
+};
+
+// Explicit float64 specializations preserve the existing optimized
+// CPU/AVX2/CUDA backends.
+template <> struct unary_kernel<relu_op, std::float64_t> {
+  static constexpr std::string_view implementation = "optimized_f64";
+  static void run(std::float64_t **ptr, const unary_context &ctx);
+};
+
+template <> struct unary_kernel<greater_than_zero_op, std::float64_t> {
+  static constexpr std::string_view implementation = "optimized_f64";
+  static void run(std::float64_t **ptr, const unary_context &ctx);
+};
+
+template <typename T> using relu_kernel = unary_kernel<relu_op, T>;
+template <typename T> using greater_than_zero_kernel =
+    unary_kernel<greater_than_zero_op, T>;
+
+} // namespace kernels
+
+bool supports_unary_op(std::string_view operation);
+
+kernel_key resolve_unary_key(std::string_view operation,
+                             const TensorBase *input, const TensorBase *out,
+                             device dev);
+
+kernel_key run_unary(std::string_view operation, TensorBase *input,
+                     TensorBase *out, const unary_context &ctx);
+
+inline kernel_key run_relu(TensorBase *input, TensorBase *out,
+                           const unary_context &ctx) {
+  return run_unary(tf::ops::type::relu, input, out, ctx);
+}
+
+inline kernel_key run_greater_than_zero(TensorBase *input, TensorBase *out,
+                                        const unary_context &ctx) {
+  return run_unary(tf::ops::type::greater_than_zero, input, out, ctx);
+}
+
+using custom_unary_kernel_fn = void (*)(TensorBase *input, TensorBase *out,
+                                        const unary_context &ctx);
+
+bool register_custom_unary_kernel(std::string_view operation,
+                                  std::string_view dtype_name,
+                                  custom_unary_kernel_fn fn);
+
+bool has_custom_unary_kernel(std::string_view operation,
+                             std::string_view dtype_name);
+
+template <typename T, typename Op>
+inline bool register_custom_unary_op(std::string_view operation) {
+  return register_custom_unary_kernel(
+      operation, tf::dtype::name_of<T>(),
+      [](TensorBase *input, TensorBase *out, const unary_context &ctx) {
+        if (!input->rawData() || !out->rawData())
+          throw std::runtime_error("Custom unary kernel: null storage data");
+        T *ptr[2] = {static_cast<T *>(input->rawData()),
+                     static_cast<T *>(out->rawData())};
+        kernels::unary_kernel<Op, T>::run(ptr, ctx);
+      });
 }
 
 } // namespace tf::dispatch
