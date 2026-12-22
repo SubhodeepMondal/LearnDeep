@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -131,14 +132,23 @@ struct descriptor {
   std::size_t size{0};
   std::size_t alignment{0};
   DataType data_type{DataType::tf_float64};
+  bool floating{false};
+  bool integral{false};
+  bool signed_type{false};
+  bool arithmetic{false};
 
   constexpr bool valid() const { return !name.empty() && size > 0 && alignment > 0; }
 };
 
 template <SupportedDType T>
 constexpr descriptor descriptor_of() {
+  constexpr bool floating = std::is_floating_point_v<T>;
+  constexpr bool integral = std::is_integral_v<T>;
+  constexpr bool signed_type =
+      std::is_signed_v<T> || (std::is_integral_v<T> && !std::is_same_v<T, bool>);
   return descriptor{dtype_traits<T>::name, sizeof(T), alignof(T),
-                    dtype_traits<T>::data_type};
+                    dtype_traits<T>::data_type, floating, integral,
+                    signed_type, floating || integral};
 }
 
 constexpr const descriptor *descriptor_of(DataType dt) {
@@ -223,6 +233,11 @@ custom_dtype_registry() {
   return registry;
 }
 
+inline std::mutex &custom_dtype_registry_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
 template <typename T> inline const void *type_token() {
   static const char token = 0;
   return &token;
@@ -236,6 +251,7 @@ template <typename T> inline const void *type_token() {
 template <SupportedDType T>
 inline DataType register_custom_dtype(std::string_view name) {
   const void *token = detail::type_token<T>();
+  std::lock_guard lock(detail::custom_dtype_registry_mutex());
   auto &registry = detail::custom_dtype_registry();
   for (const auto &[existing_name, entry] : registry) {
     if (entry.type_token == token) {
@@ -245,7 +261,15 @@ inline DataType register_custom_dtype(std::string_view name) {
       return DataType::tf_custom; // idempotent across translation units
     }
   }
-  if (name.empty() || descriptor_of(name) != nullptr)
+  if (name.empty() ||
+      name == names::tf_bfloat16 || name == names::tf_float16 ||
+      name == names::tf_float32 || name == names::tf_float64 ||
+      name == names::tf_int8 || name == names::tf_int16 ||
+      name == names::tf_int32 || name == names::tf_int64 ||
+      name == names::tf_uint8 || name == names::tf_uint16 ||
+      name == names::tf_uint32 || name == names::tf_uint64 ||
+      name == names::tf_bool ||
+      registry.contains(name))
     throw std::runtime_error("Custom dtype name '" + std::string(name) +
                              "' is empty or already registered");
 
@@ -268,6 +292,7 @@ inline const descriptor *descriptor_of(std::string_view name) {
   if (name == names::tf_uint64) return descriptor_of(DataType::tf_uint64);
   if (name == names::tf_bool) return descriptor_of(DataType::tf_bool);
 
+  std::lock_guard lock(detail::custom_dtype_registry_mutex());
   const auto &registry = detail::custom_dtype_registry();
   auto it = registry.find(name);
   return it == registry.end() ? nullptr : &it->second.desc;

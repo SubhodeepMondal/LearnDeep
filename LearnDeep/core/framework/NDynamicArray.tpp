@@ -19,6 +19,7 @@ template <typename T> Tensor<T>::Tensor() {
   nElem = 0;
   dimension = nullptr;
   arr_dim = nullptr;
+  strides = nullptr;
   data = nullptr;
   data_ptr = nullptr;
   isDiminitialized = false;
@@ -38,9 +39,13 @@ template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
 
   dimension = new unsigned[nDim];
   arr_dim = new unsigned[nDim];
+  strides = new unsigned[nDim];
 
   std::memcpy(dimension, other.getDimensions(), nDim * sizeof(unsigned));
   std::memset(arr_dim, 0, nDim * sizeof(unsigned));
+  for (unsigned i = 0; i < nDim; ++i) {
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
+  }
 
   nElem = other.getNoOfElem();
   data = new T[nElem];
@@ -55,6 +60,7 @@ Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type) {
   this->nElem = 1;
   this->dimension = new unsigned[this->nDim];
   this->arr_dim = new unsigned[this->nDim];
+  this->strides = new unsigned[this->nDim];
   this->isDiminitialized = true;
   this->tensor_type = d_type;
 
@@ -62,6 +68,8 @@ Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type) {
     this->dimension[i] = arr[i];
     nElem *= dimension[i];
   }
+  for (unsigned i = 0; i < this->nDim; ++i)
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
 
   data = new T[nElem]();
   this->isinitialized = true;
@@ -75,6 +83,7 @@ Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type,
   this->nElem = 1;
   this->dimension = new unsigned[this->nDim];
   this->arr_dim = new unsigned[this->nDim];
+  this->strides = new unsigned[this->nDim];
   this->isDiminitialized = true;
   this->tensor_type = d_type;
 
@@ -82,6 +91,8 @@ Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type,
     this->dimension[i] = arr[i];
     nElem *= dimension[i];
   }
+  for (unsigned i = 0; i < this->nDim; ++i)
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
 
   data = new T[nElem]();
   this->isinitialized = true;
@@ -103,9 +114,12 @@ Tensor<T> &Tensor<T>::operator=(const Tensor<T> &other) {
   this->nDim = other.nDim;
   dimension = new unsigned[nDim];
   arr_dim = new unsigned[nDim];
+  strides = new unsigned[nDim];
 
   std::memcpy(dimension, other.getDimensions(), nDim * sizeof(unsigned));
   std::memset(arr_dim, 0, nDim * sizeof(unsigned));
+  for (unsigned i = 0; i < nDim; ++i)
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
   nElem = other.nElem;
 
   data = new T[nElem];
@@ -119,6 +133,7 @@ template <typename T> Tensor<T>::Tensor(Tensor<T> &&other) noexcept {
   nElem = other.nElem;
   dimension = other.dimension;
   arr_dim = other.arr_dim;
+  strides = other.strides;
   dim_iterator = other.dim_iterator;
   isDiminitialized = other.isDiminitialized;
   isinitialized = other.isinitialized;
@@ -127,6 +142,7 @@ template <typename T> Tensor<T>::Tensor(Tensor<T> &&other) noexcept {
   data = other.data;
   other.dimension = nullptr;
   other.arr_dim = nullptr;
+  other.strides = nullptr;
   other.data = nullptr;
   other.isinitialized = false;
   other.isDiminitialized = false;
@@ -142,6 +158,7 @@ Tensor<T> &Tensor<T>::operator=(Tensor<T> &&other) noexcept {
     nElem = other.nElem;
     dimension = other.dimension;
     arr_dim = other.arr_dim;
+    strides = other.strides;
     dim_iterator = other.dim_iterator;
     isDiminitialized = other.isDiminitialized;
     isinitialized = other.isinitialized;
@@ -150,6 +167,7 @@ Tensor<T> &Tensor<T>::operator=(Tensor<T> &&other) noexcept {
     data = other.data;
     other.dimension = nullptr;
     other.arr_dim = nullptr;
+    other.strides = nullptr;
     other.data = nullptr;
     other.isinitialized = false;
     other.isDiminitialized = false;
@@ -172,6 +190,10 @@ template <typename T> Tensor<T>::~Tensor() {
   if (arr_dim) {
     delete[] arr_dim;
     arr_dim = nullptr;
+  }
+  if (strides) {
+    delete[] strides;
+    strides = nullptr;
   }
 }
 
@@ -200,6 +222,10 @@ const tf::dtype::descriptor &Tensor<T>::dtypeDescriptor() const {
 
 template <typename T> const unsigned *Tensor<T>::getDimensions() const {
   return dimension;
+}
+
+template <typename T> const unsigned *Tensor<T>::getStrides() const {
+  return strides;
 }
 
 template <typename T> unsigned Tensor<T>::getNoOfDimensions() const {
@@ -363,10 +389,14 @@ void Tensor<T>::resetDimensions(unsigned n, unsigned *arr) {
   nDim = n;
   nElem = 1;
   dimension = new unsigned[nDim];
+  delete[] strides;
+  strides = new unsigned[nDim];
   for (unsigned i = 0; i < nDim; i++) {
     dimension[i] = arr[i];
     nElem *= dimension[i];
   }
+  for (unsigned i = 0; i < nDim; i++)
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
 
   data = new T[nElem];
 }
@@ -385,6 +415,10 @@ template <typename T> void Tensor<T>::destroy() {
   if (arr_dim) {
     delete[] arr_dim;
     arr_dim = nullptr;
+  }
+  if (strides) {
+    delete[] strides;
+    strides = nullptr;
   }
 }
 
@@ -422,8 +456,10 @@ void Tensor<T>::reshape(unsigned n, const unsigned *arr) {
     this->nDim = n;
     delete[] this->dimension;
     delete[] this->arr_dim;
+    delete[] this->strides;
     this->dimension = new unsigned[this->nDim];
     this->arr_dim = new unsigned[this->nDim];
+    this->strides = new unsigned[this->nDim];
   } else {
     this->nDim = n;
   }
@@ -433,6 +469,8 @@ void Tensor<T>::reshape(unsigned n, const unsigned *arr) {
     this->dimension[i] = arr[i];
     temp_nElem *= dimension[i];
   }
+  for (unsigned i = 0; i < this->nDim; i++)
+    strides[i] = i == 0 ? 1 : strides[i - 1] * dimension[i - 1];
 
   if (this->nElem < temp_nElem) {
     delete[] data;

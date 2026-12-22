@@ -47,6 +47,10 @@ TEST(DTypeTest, DescriptorOfTypeMatchesSizeAndAlignment) {
   EXPECT_EQ(d.alignment, alignof(std::float64_t));
   EXPECT_EQ(d.data_type, DataType::tf_float64);
   EXPECT_TRUE(d.valid());
+  EXPECT_TRUE(d.floating);
+  EXPECT_TRUE(d.arithmetic);
+  EXPECT_TRUE(d.signed_type);
+  EXPECT_FALSE(d.integral);
 }
 
 TEST(DTypeTest, DescriptorLookupByEnumAndName) {
@@ -77,6 +81,10 @@ TEST(DTypeTest, TensorBaseExposesRuntimeDescriptor) {
   EXPECT_EQ(base->dtypeDescriptor().name, "tf_float64");
   EXPECT_EQ(base->dtypeDescriptor().size, sizeof(double));
   EXPECT_NE(base->rawData(), nullptr);
+  ASSERT_NE(base->getStrides(), nullptr);
+  EXPECT_EQ(base->getStrides()[0], 1u);
+  EXPECT_EQ(base->getStrides()[1], 2u);
+  EXPECT_EQ(base->getDevice(), TensorBase::storage_device::cpu);
 }
 
 TEST(DTypeTest, TypedDataAsChecksRuntimeDType) {

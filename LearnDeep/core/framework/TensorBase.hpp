@@ -10,14 +10,18 @@
 // Tensor<T>.
 class TensorBase {
 public:
+  enum class storage_device { cpu, cuda };
+
   virtual ~TensorBase() = default;
 
   virtual DataType getDataType() const = 0;
   virtual const tf::dtype::descriptor &dtypeDescriptor() const = 0;
 
   virtual const unsigned *getDimensions() const = 0;
+  virtual const unsigned *getStrides() const = 0;
   virtual unsigned getNoOfDimensions() const = 0;
   virtual const unsigned getNoOfElem() const = 0;
+  virtual storage_device getDevice() const = 0;
 
   virtual void *rawData() = 0;
   virtual const void *rawData() const = 0;

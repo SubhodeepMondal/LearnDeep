@@ -224,12 +224,27 @@ const unsigned *tf::tensor::getDimensions() const {
   return this->ptr->getDimensions();
 }
 
+const unsigned *tf::tensor::getStrides() const {
+  return this->ptr ? this->ptr->getStrides() : nullptr;
+}
+
 unsigned tf::tensor::getNoOfElem() { return this->ptr->getNoOfElem(); }
 
 std::string_view tf::tensor::dtype_name() const {
   if (!this->ptr)
     return {};
   return this->ptr->dtypeDescriptor().name;
+}
+
+const tf::dtype::descriptor *tf::tensor::dtype_descriptor() const {
+  if (!this->ptr)
+    return nullptr;
+  return &this->ptr->dtypeDescriptor();
+}
+
+TensorBase::storage_device tf::tensor::device() const {
+  return this->ptr ? this->ptr->getDevice()
+                   : TensorBase::storage_device::cpu;
 }
 
 

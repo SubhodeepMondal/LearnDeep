@@ -109,6 +109,7 @@ public:
   unsigned getNoOfDimensions() const;
 
   const unsigned *getDimensions() const;
+  const unsigned *getStrides() const;
 
   unsigned getNoOfElem();
 
@@ -147,6 +148,8 @@ public:
 
   // Runtime dtype inspection (KAN-44). Returns empty view for null tensors.
   std::string_view dtype_name() const;
+  const tf::dtype::descriptor *dtype_descriptor() const;
+  TensorBase::storage_device device() const;
 
   // Checked typed access. Returns nullptr when dtype does not match T or when
   // tensor is null.

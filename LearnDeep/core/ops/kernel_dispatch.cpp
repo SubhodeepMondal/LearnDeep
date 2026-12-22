@@ -9,6 +9,7 @@
 #include <core/LAS/avx2_micro_kernels.h>
 
 #include <string>
+#include <mutex>
 #include <unordered_map>
 #include <utility>
 
@@ -37,6 +38,11 @@ custom_binary_kernels() {
   return registry;
 }
 
+std::mutex &custom_binary_kernels_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
 std::unordered_map<op_dtype_key, custom_unary_kernel_fn, op_dtype_hash> &
 custom_unary_kernels() {
   static std::unordered_map<op_dtype_key, custom_unary_kernel_fn,
@@ -45,9 +51,15 @@ custom_unary_kernels() {
   return registry;
 }
 
+std::mutex &custom_unary_kernels_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
 const custom_binary_kernel_fn *
 find_custom_binary_kernel(std::string_view operation,
                           std::string_view dtype_name) {
+  std::lock_guard lock(custom_binary_kernels_mutex());
   auto &registry = custom_binary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
   return it == registry.end() ? nullptr : &it->second;
@@ -56,6 +68,7 @@ find_custom_binary_kernel(std::string_view operation,
 const custom_unary_kernel_fn *
 find_custom_unary_kernel(std::string_view operation,
                          std::string_view dtype_name) {
+  std::lock_guard lock(custom_unary_kernels_mutex());
   auto &registry = custom_unary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
   return it == registry.end() ? nullptr : &it->second;
@@ -445,6 +458,7 @@ bool register_custom_binary_kernel(std::string_view operation,
   if (!desc || desc->data_type != DataType::tf_custom)
     return false;
 
+  std::lock_guard lock(custom_binary_kernels_mutex());
   auto &registry = custom_binary_kernels();
   const op_dtype_key key{operation, dtype_name};
   auto it = registry.find(key);
@@ -525,6 +539,7 @@ bool register_custom_unary_kernel(std::string_view operation,
   if (!desc || desc->data_type != DataType::tf_custom)
     return false;
 
+  std::lock_guard lock(custom_unary_kernels_mutex());
   auto &registry = custom_unary_kernels();
   const op_dtype_key key{operation, dtype_name};
   auto it = registry.find(key);

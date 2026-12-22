@@ -14,7 +14,7 @@ template <typename T> class Tensor : public TensorBase {
   std::string obj_name;
   DataType tensor_type;
   unsigned nDim, nElem;
-  unsigned *dimension, *arr_dim;
+  unsigned *dimension, *arr_dim, *strides;
   unsigned dim_iterator;
   bool isDiminitialized = false;
   bool isinitialized = false;
@@ -59,6 +59,8 @@ public:
   /// @tparam None
   /// @return returns unsigned array of dimension vector.
   const unsigned *getDimensions() const override;
+  const unsigned *getStrides() const override;
+  storage_device getDevice() const override { return storage_device::cpu; }
 
   /// @brief returns rank of the tensor.
   /// @tparam None
