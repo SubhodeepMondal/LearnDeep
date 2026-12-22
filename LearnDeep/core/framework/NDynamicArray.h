@@ -8,8 +8,9 @@
 #include <random>
 
 #include "type.h"
+#include "TensorBase.hpp"
 
-template <typename T> class Tensor {
+template <typename T> class Tensor : public TensorBase {
   std::string obj_name;
   DataType tensor_type;
   unsigned nDim, nElem;
@@ -48,7 +49,7 @@ public:
   /// @return returns pointer to the first address of the tensor.
   T *getData() const;
 
-  DataType getDataType();
+  DataType getDataType() const override;
 
   void gradientRequired(bool is_gradient_required) {
     this->is_grad_required = is_gradient_required;
@@ -57,19 +58,45 @@ public:
   /// @brief returns unsigned array of dimension vector
   /// @tparam None
   /// @return returns unsigned array of dimension vector.
-  const unsigned *getDimensions() const;
+  const unsigned *getDimensions() const override;
 
   /// @brief returns rank of the tensor.
   /// @tparam None
   /// @return returns unsigned array of dimension vector.
-  unsigned getNoOfDimensions() const;
+  unsigned getNoOfDimensions() const override;
 
   /// @brief returns number of element for existing tensor
   /// @tparam None
   /// @return returns unsigned array of dimension vector.
-  const unsigned getNoOfElem() const;
+  const unsigned getNoOfElem() const override;
 
-  DataType getType();
+  DataType getType() const;
+
+  const tf::dtype::descriptor &dtypeDescriptor() const override;
+  void *rawData() override { return static_cast<void *>(data); }
+  const void *rawData() const override { return static_cast<const void *>(data); }
+
+  template <typename U>
+  U *dataAs() {
+    if constexpr (tf::dtype::SupportedDType<U>) {
+      if (tf::dtype::data_type_of<U>() != this->tensor_type)
+        return nullptr;
+      return reinterpret_cast<U *>(this->data);
+    } else {
+      return nullptr;
+    }
+  }
+
+  template <typename U>
+  const U *dataAs() const {
+    if constexpr (tf::dtype::SupportedDType<U>) {
+      if (tf::dtype::data_type_of<U>() != this->tensor_type)
+        return nullptr;
+      return reinterpret_cast<const U *>(this->data);
+    } else {
+      return nullptr;
+    }
+  }
 
   void initData(T data);
 

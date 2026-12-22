@@ -155,7 +155,26 @@ template <typename T> Tensor<T>::~Tensor() {
 
 template <typename T> T *Tensor<T>::getData() const { return data; }
 
-template <typename T> DataType Tensor<T>::getDataType() { return tensor_type; }
+template <typename T> DataType Tensor<T>::getDataType() const { return tensor_type; }
+
+template <typename T> DataType Tensor<T>::getType() const { return tensor_type; }
+
+template <typename T>
+const tf::dtype::descriptor &Tensor<T>::dtypeDescriptor() const {
+  if constexpr (tf::dtype::SupportedDType<T>) {
+    static constexpr tf::dtype::descriptor d = tf::dtype::descriptor_of<T>();
+    (void)this->tensor_type;
+    return d;
+  } else {
+    const auto *desc = tf::dtype::descriptor_of(this->tensor_type);
+    if (desc)
+      return *desc;
+    static constexpr tf::dtype::descriptor fallback{
+        tf::dtype::names::tf_float64, sizeof(std::float64_t),
+        alignof(std::float64_t), DataType::tf_float64};
+    return fallback;
+  }
+}
 
 template <typename T> const unsigned *Tensor<T>::getDimensions() const {
   return dimension;
@@ -318,7 +337,7 @@ void Tensor<T>::resetDimensions(unsigned n, unsigned *arr) {
   data = new T[nElem];
 }
 
-template <typename T> DataType Tensor<T>::getType() { return tensor_type; }
+
 
 template <typename T> void Tensor<T>::destroy() {
   if (data) {

@@ -136,6 +136,22 @@ public:
   void release() noexcept;
 
   std::float64_t *getData() const { return ptr->getData(); }
+
+  // Runtime dtype inspection (KAN-44). Returns empty view for null tensors.
+  std::string_view dtype_name() const;
+
+  // Checked typed access. Returns nullptr when dtype does not match T or when
+  // tensor is null.
+  template <typename T> T *data() {
+    if (!ptr)
+      return nullptr;
+    return ptr->dataAs<T>();
+  }
+  template <typename T> const T *data() const {
+    if (!ptr)
+      return nullptr;
+    return ptr->dataAs<T>();
+  }
 };
 
 extern std::unordered_map<Tensor<std::float64_t> *, tensor *> tensor_nodes;

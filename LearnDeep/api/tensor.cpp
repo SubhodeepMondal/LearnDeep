@@ -169,6 +169,13 @@ const unsigned *tf::tensor::getDimensions() const {
 
 unsigned tf::tensor::getNoOfElem() { return this->ptr->getNoOfElem(); }
 
+std::string_view tf::tensor::dtype_name() const {
+  if (!this->ptr)
+    return {};
+  return this->ptr->dtypeDescriptor().name;
+}
+
+
 void tf::tensor::tf_create(std::vector<unsigned> dimensions, DataType d_type) {
 
   if (this->ptr) {

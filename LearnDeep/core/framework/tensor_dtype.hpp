@@ -1,0 +1,219 @@
+#ifndef LEARNDEEP_CORE_FRAMEWORK_TENSOR_DTYPE_HPP
+#define LEARNDEEP_CORE_FRAMEWORK_TENSOR_DTYPE_HPP
+
+#include <core/framework/type.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <type_traits>
+
+namespace tf {
+namespace dtype {
+
+namespace names {
+inline constexpr std::string_view tf_bfloat16 = "tf_bfloat16";
+inline constexpr std::string_view tf_float16 = "tf_float16";
+inline constexpr std::string_view tf_float32 = "tf_float32";
+inline constexpr std::string_view tf_float64 = "tf_float64";
+inline constexpr std::string_view tf_int8 = "tf_int8";
+inline constexpr std::string_view tf_int16 = "tf_int16";
+inline constexpr std::string_view tf_int32 = "tf_int32";
+inline constexpr std::string_view tf_int64 = "tf_int64";
+inline constexpr std::string_view tf_uint8 = "tf_uint8";
+inline constexpr std::string_view tf_uint16 = "tf_uint16";
+inline constexpr std::string_view tf_uint32 = "tf_uint32";
+inline constexpr std::string_view tf_uint64 = "tf_uint64";
+inline constexpr std::string_view tf_bool = "tf_bool";
+} // namespace names
+
+template <typename T> struct dtype_traits; // no default: unsupported types fail at compile time
+
+template <typename T>
+concept SupportedDType = requires {
+  { dtype_traits<T>::name } -> std::convertible_to<std::string_view>;
+  { dtype_traits<T>::data_type } -> std::convertible_to<DataType>;
+};
+
+template <> struct dtype_traits<std::float64_t> {
+  using type = std::float64_t;
+  static constexpr std::string_view name = names::tf_float64;
+  static constexpr DataType data_type = DataType::tf_float64;
+};
+
+template <> struct dtype_traits<std::float32_t> {
+  using type = std::float32_t;
+  static constexpr std::string_view name = names::tf_float32;
+  static constexpr DataType data_type = DataType::tf_float32;
+};
+
+template <> struct dtype_traits<std::float16_t> {
+  using type = std::float16_t;
+  static constexpr std::string_view name = names::tf_float16;
+  static constexpr DataType data_type = DataType::tf_float16;
+};
+
+template <> struct dtype_traits<std::bfloat16_t> {
+  using type = std::bfloat16_t;
+  static constexpr std::string_view name = names::tf_bfloat16;
+  static constexpr DataType data_type = DataType::tf_bfloat16;
+};
+
+template <> struct dtype_traits<std::int8_t> {
+  using type = std::int8_t;
+  static constexpr std::string_view name = names::tf_int8;
+  static constexpr DataType data_type = DataType::tf_int8;
+};
+
+template <> struct dtype_traits<std::int16_t> {
+  using type = std::int16_t;
+  static constexpr std::string_view name = names::tf_int16;
+  static constexpr DataType data_type = DataType::tf_int16;
+};
+
+template <> struct dtype_traits<std::int32_t> {
+  using type = std::int32_t;
+  static constexpr std::string_view name = names::tf_int32;
+  static constexpr DataType data_type = DataType::tf_int32;
+};
+
+template <> struct dtype_traits<std::int64_t> {
+  using type = std::int64_t;
+  static constexpr std::string_view name = names::tf_int64;
+  static constexpr DataType data_type = DataType::tf_int64;
+};
+
+template <> struct dtype_traits<std::uint8_t> {
+  using type = std::uint8_t;
+  static constexpr std::string_view name = names::tf_uint8;
+  static constexpr DataType data_type = DataType::tf_uint8;
+};
+
+template <> struct dtype_traits<std::uint16_t> {
+  using type = std::uint16_t;
+  static constexpr std::string_view name = names::tf_uint16;
+  static constexpr DataType data_type = DataType::tf_uint16;
+};
+
+template <> struct dtype_traits<std::uint32_t> {
+  using type = std::uint32_t;
+  static constexpr std::string_view name = names::tf_uint32;
+  static constexpr DataType data_type = DataType::tf_uint32;
+};
+
+template <> struct dtype_traits<std::uint64_t> {
+  using type = std::uint64_t;
+  static constexpr std::string_view name = names::tf_uint64;
+  static constexpr DataType data_type = DataType::tf_uint64;
+};
+
+template <> struct dtype_traits<bool> {
+  using type = bool;
+  static constexpr std::string_view name = names::tf_bool;
+  static constexpr DataType data_type = DataType::tf_bool;
+};
+
+template <SupportedDType T>
+constexpr std::string_view name_of() {
+  return dtype_traits<T>::name;
+}
+
+template <SupportedDType T>
+constexpr DataType data_type_of() {
+  return dtype_traits<T>::data_type;
+}
+
+struct descriptor {
+  std::string_view name;
+  std::size_t size{0};
+  std::size_t alignment{0};
+  DataType data_type{DataType::tf_float64};
+
+  constexpr bool valid() const { return !name.empty() && size > 0 && alignment > 0; }
+};
+
+template <SupportedDType T>
+constexpr descriptor descriptor_of() {
+  return descriptor{dtype_traits<T>::name, sizeof(T), alignof(T),
+                    dtype_traits<T>::data_type};
+}
+
+constexpr const descriptor *descriptor_of(DataType dt) {
+  switch (dt) {
+  case DataType::tf_bfloat16: {
+    static constexpr descriptor d = descriptor_of<std::bfloat16_t>();
+    return &d;
+  }
+  case DataType::tf_float16: {
+    static constexpr descriptor d = descriptor_of<std::float16_t>();
+    return &d;
+  }
+  case DataType::tf_float32: {
+    static constexpr descriptor d = descriptor_of<std::float32_t>();
+    return &d;
+  }
+  case DataType::tf_float64: {
+    static constexpr descriptor d = descriptor_of<std::float64_t>();
+    return &d;
+  }
+  case DataType::tf_int8: {
+    static constexpr descriptor d = descriptor_of<std::int8_t>();
+    return &d;
+  }
+  case DataType::tf_int16: {
+    static constexpr descriptor d = descriptor_of<std::int16_t>();
+    return &d;
+  }
+  case DataType::tf_int32: {
+    static constexpr descriptor d = descriptor_of<std::int32_t>();
+    return &d;
+  }
+  case DataType::tf_int64: {
+    static constexpr descriptor d = descriptor_of<std::int64_t>();
+    return &d;
+  }
+  case DataType::tf_uint8: {
+    static constexpr descriptor d = descriptor_of<std::uint8_t>();
+    return &d;
+  }
+  case DataType::tf_uint16: {
+    static constexpr descriptor d = descriptor_of<std::uint16_t>();
+    return &d;
+  }
+  case DataType::tf_uint32: {
+    static constexpr descriptor d = descriptor_of<std::uint32_t>();
+    return &d;
+  }
+  case DataType::tf_uint64: {
+    static constexpr descriptor d = descriptor_of<std::uint64_t>();
+    return &d;
+  }
+  case DataType::tf_bool: {
+    static constexpr descriptor d = descriptor_of<bool>();
+    return &d;
+  }
+  }
+  return nullptr;
+}
+
+constexpr const descriptor *descriptor_of(std::string_view name) {
+  if (name == names::tf_bfloat16) return descriptor_of(DataType::tf_bfloat16);
+  if (name == names::tf_float16) return descriptor_of(DataType::tf_float16);
+  if (name == names::tf_float32) return descriptor_of(DataType::tf_float32);
+  if (name == names::tf_float64) return descriptor_of(DataType::tf_float64);
+  if (name == names::tf_int8) return descriptor_of(DataType::tf_int8);
+  if (name == names::tf_int16) return descriptor_of(DataType::tf_int16);
+  if (name == names::tf_int32) return descriptor_of(DataType::tf_int32);
+  if (name == names::tf_int64) return descriptor_of(DataType::tf_int64);
+  if (name == names::tf_uint8) return descriptor_of(DataType::tf_uint8);
+  if (name == names::tf_uint16) return descriptor_of(DataType::tf_uint16);
+  if (name == names::tf_uint32) return descriptor_of(DataType::tf_uint32);
+  if (name == names::tf_uint64) return descriptor_of(DataType::tf_uint64);
+  if (name == names::tf_bool) return descriptor_of(DataType::tf_bool);
+  return nullptr;
+}
+
+} // namespace dtype
+} // namespace tf
+
+#endif // LEARNDEEP_CORE_FRAMEWORK_TENSOR_DTYPE_HPP

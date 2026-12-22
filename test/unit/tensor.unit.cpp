@@ -39,3 +39,19 @@ TEST_F(MathTest, MatrixInitialization_test) {
     EXPECT_EQ(C.getData()[i], b[i]);
   }
 }
+
+TEST_F(MathTest, TensorDTypeInspectionAndCheckedAccess) {
+  tf::tensor A;
+  A.tf_create(tf_float64, 2, 2);
+  std::float64_t a[] = {1, 2, 3, 4};
+  A.tensor_of(a);
+
+  EXPECT_EQ(A.dtype_name(), "tf_float64");
+  ASSERT_NE(A.data<std::float64_t>(), nullptr);
+  EXPECT_EQ(A.data<std::int32_t>(), nullptr);
+  EXPECT_DOUBLE_EQ(A.data<std::float64_t>()[3], 4.0);
+
+  const tf::tensor &c = A;
+  ASSERT_NE(c.data<std::float64_t>(), nullptr);
+  EXPECT_EQ(c.data<std::int32_t>(), nullptr);
+}

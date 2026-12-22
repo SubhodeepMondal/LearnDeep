@@ -1,0 +1,529 @@
+# Runtime-Typed Tensor and Kernel Dispatch Refactor
+
+## Goal
+
+Introduce runtime-typed tensors in LearnDeep while preserving
+compile-time type safety and specialization inside storage and kernels.
+
+The intended separation is:
+
+-   **Tensor API:** runtime-typed, non-templated public interface.
+-   **DType identity:** human-readable identifiers for built-in and
+    user-defined types.
+-   **Storage:** type-erased at the Tensor boundary, with typed
+    allocation and access underneath.
+-   **Kernels:** templated implementations, including optional explicit
+    specializations.
+-   **Dispatch:** runtime selection of an operation/device
+    implementation, using runtime polymorphism where it adds value.
+-   **Extensibility:** users can introduce custom dtypes and register
+    the operations they actually support.
+
+This plan deliberately avoids `std::variant` for the initial
+implementation.
+
+------------------------------------------------------------------------
+
+## Design principles and decisions
+
+1.  Do not weaken type safety merely to make the public Tensor API
+    runtime-typed.
+2.  Keep runtime dtype identity separate from kernel registration and
+    kernel capability.
+3.  Keep templated kernels. Runtime dispatch selects the C++
+    type/implementation; the compiler resolves template specialization.
+4.  Do not build a general-purpose plugin or dynamic-library system in
+    the first iteration.
+5.  Avoid introducing a registry where a simple compile-time mapping or
+    fixed collection is sufficient.
+6.  Keep each phase independently testable and mergeable.
+7.  Preserve existing eager execution, autograd, graph behavior, CPU
+    kernels, and CUDA kernels unless a phase explicitly changes them.
+
+## Phase 0 --- Audit the existing architecture
+
+### Status
+
+-   [x] Map the current `Tensor<T>`, `NDArray<T>`, storage, and
+    operation relationships.
+-   [x] Identify every place where the C++ template parameter `T` leaks
+    into public APIs, graph nodes, layers, callbacks, or operation
+    interfaces.
+-   [x] Identify ownership rules, aliasing, views, copies, and lifetime
+    guarantees for tensor memory.
+-   [x] Record how CPU and CUDA kernels are currently selected.
+-   [x] Identify how operation outputs are allocated and how output
+    dtype is determined.
+-   [x] Identify how autograd stores tensor references and gradients.
+-   [x] List currently supported scalar types and the kernels that
+    support each type.
+
+### Audit findings (code-backed)
+
+-   **Public tensor boundary is already non-templated** (`tf::tensor` in
+    `LearnDeep/api/tensor.h/.cpp`) but is hardwired to
+    `Tensor<std::float64_t>` storage and `tf_float64` behavior.
+-   **Storage/NDArray:** `LearnDeep/core/framework/NDynamicArray.h/.cpp`
+    defines `Tensor<T>` (name is `Tensor`, not `NDArray`) owning raw
+    `T* data`, dims/strides metadata; template definitions live in `.cpp`
+    and only `Tensor<std::float64_t>` is explicitly instantiated.
+-   **Dtype enum:** `LearnDeep/core/framework/type.h` defines `DataType`
+    and `EnumToDataType<T>` mappings. The enum-to-type mappings are
+    currently placed after the header include guard (fragile); new dtype
+    identity work should provide a canonical bridge.
+-   **Ownership/lifetime:** `tf::tensor` aliases/copies share the same
+    `Tensor<std::float64_t>*`; `tf::tensor_nodes` tracks owning wrapper,
+    destructor deletes only when wrapper owns pointer; `release()` leaves
+    a tombstone in `tf::tensor_to_be_spared` so graph teardown does not
+    double-delete.
+-   **Graph/autograd identity:** graph/node maps and sets key by
+    `Tensor<std::float64_t>*` (`core/graph/graph_framework.hpp`,
+    `graph_node.*`, `graph_context.hpp`). Graph stores raw `Ops*` after
+    wiring (KAN-42 follow-up).
+-   **Ops contract:** `tf::ops::behavior` (KAN-42) uses
+    `Tensor<std::float64_t>*` for inputs/output/gradients.
+    `api/ops_api.cpp` validates `tf_float64`, allocates
+    `Tensor<std::float64_t>` outputs, and dispatches by op name via
+    `OpsManager`/registry.
+-   **Kernels:** CPU/AVX2 kernels in `core/LAS/*` are
+    `std::float64_t`-specific; CUDA path (`core/LAS/gpu_interface.cu`)
+    copies host buffers (`cudaMemcpy`) and operates on `double*`.
+-   **Kernel selection:** runtime kernel backend selected by
+    `KernelType`/kernel manager (AUTO/CPU/AVX2/AVX512/GPU path as
+    available); op implementation selects kernel, then kernel calls LAS.
+-   **Output dtype/allocation:** currently allocated in
+    `api/ops_api.cpp` as float64 tensor matching input shape (or
+    op-specific shape rules).
+-   **Supported scalar type in practice:** float64 end-to-end; other
+    `DataType` enum values are not wired through storage/ops/kernels.
+
+### Migration risks
+
+-   Graph/tensor ownership keys are typed raw pointers; changing pointer
+    type can break release/tombstone and gradient lookup semantics.
+-   `tf::tensor::getData()` returns `std::float64_t*` (public leak).
+-   Template definitions in `NDynamicArray.cpp` with explicit
+    instantiation constrain how typed storage can be introduced.
+-   CUDA currently assumes host-buffer copy path, not device-resident
+    typed storage.
+
+### Exit criteria
+
+The current ownership and dispatch paths are understood well enough that
+the new abstractions will not accidentally change their semantics.
+
+
+------------------------------------------------------------------------
+
+## Phase 1 --- Establish dtype identifiers and traits
+
+### Status (implemented foundation)
+
+-   [x] Add a central dtype header: `LearnDeep/core/framework/tensor_dtype.hpp`.
+-   [x] Define built-in identifiers (`tf::dtype::names::*`) using
+    `inline constexpr std::string_view`.
+-   [x] Add `dtype_traits<T>` specializations for supported built-in C++
+    types (no default definition).
+-   [x] Provide compile-time helpers: `tf::dtype::name_of<T>()`,
+    `tf::dtype::data_type_of<T>()`, `descriptor_of<T>()`.
+-   [x] Unsupported C++ types fail at compile time via
+    `SupportedDType`/missing `dtype_traits` specialization.
+-   [x] Decision (initial): keep existing `DataType` enum as compact
+    runtime id/compat bridge; string names are canonical human-readable
+    IDs. No extra registry.
+-   [x] Documented static-lifetime rule by using constexpr string_view
+    identifiers.
+
+### Notes
+
+-   Canonical bridge added: `DataType` <-> descriptor <-> traits.
+-   `core/framework/type.h` was also made safe for repeated inclusion by
+    moving `EnumToDataType` specializations inside the include guard.
+
+### Example direction
+
+``` cpp
+namespace Tensor_dt {
+inline constexpr std::string_view tf_float32 = "tf_float32";
+inline constexpr std::string_view tf_float64 = "tf_float64";
+inline constexpr std::string_view tf_int32   = "tf_int32";
+inline constexpr std::string_view tf_int64   = "tf_int64";
+inline constexpr std::string_view tf_int8    = "tf_int8";
+}
+
+template<class T>
+struct dtype_traits; // No default definition.
+
+template<>
+struct dtype_traits<float> {
+    static constexpr auto name = Tensor_dt::tf_float32;
+};
+```
+
+### Tests
+
+-   [ ] Each built-in C++ type maps to the expected identifier.
+-   [ ] Identifiers are usable from multiple translation units.
+-   [ ] Unsupported types produce a clear compile-time diagnostic where
+    applicable.
+
+### Exit criteria
+
+Built-in dtype identity is available without introducing runtime
+registration or changing tensor storage.
+
+------------------------------------------------------------------------
+
+## Phase 2 --- Introduce a runtime dtype descriptor
+
+### Status (implemented minimal descriptor)
+
+-   [x] Defined `tf::dtype::descriptor` (name, size, alignment,
+    `DataType` enum id).
+-   [x] Built-in descriptors are created/accessed as constexpr/static
+    descriptors via `descriptor_of<T>()` and `descriptor_of(DataType)`.
+-   [x] Unknown dtype identifiers return `nullptr` (safe rejection at
+    lookup boundary).
+-   [x] String lookup is boundary-only; runtime compact identity is the
+    existing `DataType` enum.
+-   [ ] Additional semantic flags (floating/integral/signed/arithmetic)
+    deferred until semantics are needed by dispatch/promotion rules.
+
+### Tests
+
+-   [x] Descriptor size and alignment match the underlying C++ type.
+-   [x] Built-in identifiers resolve consistently.
+-   [x] Unknown identifiers are rejected safely.
+
+### Exit criteria
+
+The framework can inspect the essential runtime properties of every
+built-in dtype.
+
+------------------------------------------------------------------------
+
+## Phase 3 --- Design type-erased storage
+
+### Status (minimal seam started, float64-preserving)
+
+-   [x] Added non-templated runtime identity/inspection base:
+    `LearnDeep/core/framework/TensorBase.hpp` (`dtypeDescriptor()`,
+    `getDataType()`, shape accessors, `rawData()`).
+-   [x] `Tensor<T>` now derives from `TensorBase` and exposes runtime
+    dtype descriptor (backed by `tf::dtype` traits/descriptor).
+-   [x] Stable identity preserved for existing code: `Tensor<std::float64_t>`
+    object remains the same allocation/identity (now also a `TensorBase`),
+    so existing graph/ownership pointer-keyed maps remain valid.
+-   [ ] Define full storage ownership contract (unique/shared/control block)
+    for non-float64/runtime-allocated typed storage.
+-   [ ] Add explicit typed-storage interface/factory for allocating by
+    runtime dtype (beyond current template instantiation model).
+-   [ ] Define CPU versus CUDA storage behavior explicitly (current CUDA
+    path remains host-buffer + copy).
+-   [ ] Add checked typed access `data<T>()` on public `tf::tensor`.
+-   [ ] Add copy/move/alias/view/resize contract tests for new storage path.
+
+### Notes
+
+-   This phase was intentionally started as a no-behavior-change seam:
+    existing float64 tensor/ops/graph behavior unchanged.
+-   `NDynamicArray.cpp` still explicitly instantiates float64 only;
+    next step is to choose header-defined templates vs fixed explicit
+    instantiations for supported built-ins.
+
+### Tests
+
+-   [x] Runtime descriptor exposure via `TensorBase` (float64).
+-   [ ] Allocate and destroy each built-in dtype correctly.
+-   [ ] Move and copy tensors according to the chosen ownership
+    contract.
+-   [ ] Verify aliasing and view behavior.
+-   [ ] Reject mismatched `data<T>()` access.
+-   [ ] Verify allocation and access on each supported device.
+
+### Exit criteria
+
+A non-templated Tensor can safely own or reference typed storage for
+built-in dtypes.
+
+## Phase 4 --- Introduce the non-templated Tensor boundary
+
+### Status (partially started / adjusted for this codebase)
+
+-   [x] `tf::tensor` is already non-templated (existing codebase state).
+-   [x] Added runtime dtype inspection on `tf::tensor`: `dtype_name()`.
+-   [x] Added checked typed access on `tf::tensor`: `data<T>()` (returns
+    `nullptr` on null/dtype mismatch).
+-   [ ] Store/reference tensor metadata through non-templated storage base
+    pointer (`TensorBase*`) inside `tf::tensor` (currently still stores
+    `Tensor<std::float64_t>*`).
+-   [ ] Add construction/factory functions for runtime dtype-selected
+    typed storage.
+-   [ ] Define output allocation rules by dtype descriptor (remove
+    float64-only allocation assumptions in ops API).
+
+### Goal
+
+Expose a runtime-typed Tensor API while retaining typed storage
+underneath.
+
+### Tasks
+
+-   [ ] Introduce or refactor the public `tf::tensor` interface to be
+    non-templated.
+-   [ ] Store or reference tensor metadata and type-erased storage.
+-   [ ] Expose `dtype()`, shape, strides, device, and safe typed data
+    access.
+-   [ ] Add construction/factory functions that create the appropriate
+    `TypedStorage<T>`.
+-   [ ] Define output allocation rules independently of individual
+    public API functions.
+-   [ ] Migrate a small vertical slice first; do not refactor every
+    operation at once.
+-   [ ] Keep compatibility adapters temporarily if they reduce migration
+    risk.
+
+### Tests
+
+-   [ ] Construct tensors of different dtypes through the same public
+    Tensor type.
+-   [ ] Inspect dtype and metadata at runtime.
+-   [ ] Verify copy, move, views, and output allocation.
+-   [ ] Confirm existing tensor behavior remains unchanged for migrated
+    cases.
+
+### Exit criteria
+
+The public API can hold tensors of different dtypes without exposing
+`Tensor<T>` as its central abstraction.
+
+------------------------------------------------------------------------
+
+## Phase 5 --- Build the kernel dispatch foundation
+
+### Goal
+
+Select typed kernel implementations at runtime while keeping actual
+computation templated.
+
+### Tasks
+
+-   [ ] Define operation identity independently of dtype names.
+-   [ ] Define device identity for CPU and CUDA.
+-   [ ] Define a kernel key that accounts for operation, input dtype
+    combination, and device.
+-   [ ] Define a runtime-polymorphic dispatcher interface if
+    operation-specific dispatch behavior warrants it.
+-   [ ] Implement typed dispatch paths that call `kernel<T>` after
+    validating runtime dtype.
+-   [ ] Keep generic templated kernels as defaults where appropriate.
+-   [ ] Allow explicit C++ template specializations or distinct
+    optimized implementations.
+-   [ ] Define fallback order, for example exact optimized
+    implementation, then generic implementation, then
+    unsupported-operation error.
+-   [ ] Validate all input dtypes and output dtype rules; do not inspect
+    only the first input for multi-input operations.
+-   [ ] Ensure dispatch failures are explicit and diagnosable.
+
+### Important distinction
+
+C++ template specialization is resolved by the compiler once the
+dispatcher invokes the relevant specialization. The runtime dispatcher
+does not need to know whether the selected template has a generic body
+or an explicit specialization.
+
+Framework-level alternatives such as CPU versus CUDA or optimized versus
+generic kernels are separate implementation-selection decisions.
+
+### Tests
+
+-   [ ] Dispatch each supported built-in dtype to the expected typed
+    kernel.
+-   [ ] Verify generic template fallback.
+-   [ ] Verify explicit specialization selection.
+-   [ ] Reject unsupported dtype combinations and devices.
+-   [ ] Test mixed-input dtype rules explicitly.
+
+### Exit criteria
+
+At least one operation uses runtime dtype dispatch and templated kernels
+end-to-end.
+
+------------------------------------------------------------------------
+
+## Phase 6 --- Migrate operations incrementally
+
+### Goal
+
+Move existing operations to the new Tensor and dispatch model without a
+risky all-at-once rewrite.
+
+### Suggested order
+
+1.  [ ] A simple elementwise operation such as add.
+2.  [ ] Subtract and multiply.
+3.  [ ] Broadcasting operations.
+4.  [ ] Reduction operations.
+5.  [ ] Activation functions.
+6.  [ ] Matrix multiplication.
+7.  [ ] Softmax and log/exp-related operations.
+8.  [ ] Loss functions, including categorical cross entropy.
+
+### For each operation
+
+-   [ ] Define supported input and output dtype combinations.
+-   [ ] Implement or adapt the typed kernel.
+-   [ ] Add dispatcher selection.
+-   [ ] Verify output shape and dtype.
+-   [ ] Verify CPU and CUDA behavior where supported.
+-   [ ] Verify autograd forward and backward behavior.
+-   [ ] Add numerical comparison tests against a trusted reference.
+
+### Exit criteria
+
+The selected operation set works through the runtime-typed Tensor API
+with equivalent numerical and gradient behavior.
+
+------------------------------------------------------------------------
+
+## Phase 7 --- User-defined dtype support
+
+### Goal
+
+Allow users to introduce a C++ element type and make it available to
+selected parts of the framework.
+
+### Tasks
+
+-   [ ] Define the minimum custom dtype contract: stable identifier, C++
+    type, size, alignment, and construction/destruction requirements.
+-   [ ] Provide a compile-time mapping from a registered C++ type to its
+    runtime descriptor.
+-   [ ] Decide whether custom dtype registration is explicit or uses a
+    static-registration macro.
+-   [ ] If a macro is provided, make duplicate names and duplicate C++
+    type registrations detectable.
+-   [ ] Ensure registration does not imply that every operation supports
+    the dtype.
+-   [ ] Define how custom typed storage is instantiated.
+-   [ ] Define how a custom dtype opts into particular operations.
+-   [ ] Keep dynamic library loading and cross-module ABI guarantees out
+    of scope initially.
+
+### Possible user-facing direction
+
+``` cpp
+struct MyScalar {
+    // User-defined representation.
+};
+
+// Illustrative API; finalize only after the registration contract is settled.
+REGISTER_DTYPE(MyScalar, "my_scalar");
+```
+
+A custom dtype registration and a kernel registration are separate
+actions. A user may register a type for storage and selected operations
+without claiming support for all arithmetic, autograd, or device
+backends.
+
+### Tests
+
+-   [ ] Register and retrieve a custom dtype.
+-   [ ] Reject duplicate identifiers and conflicting type mappings.
+-   [ ] Allocate and destroy custom typed storage.
+-   [ ] Verify unsupported operations fail clearly.
+-   [ ] Register and execute one custom operation kernel.
+
+### Exit criteria
+
+A user-defined type can be represented in a Tensor and can execute
+explicitly registered supported operations.
+
+------------------------------------------------------------------------
+
+## Phase 8 --- Autograd and graph integration
+
+### Goal
+
+Ensure runtime dtype identity is preserved through eager execution,
+graph construction, and backward execution.
+
+### Tasks
+
+-   [ ] Ensure graph nodes retain the dtype information required for
+    execution.
+-   [ ] Ensure operation metadata describes input and output dtype
+    constraints.
+-   [ ] Verify backward kernels are selected using the correct dtype and
+    device.
+-   [ ] Define whether gradients are supported for each dtype; do not
+    assume every storage dtype is differentiable.
+-   [ ] Verify graph execution does not depend on the lifetime of
+    temporary dispatcher objects.
+-   [ ] Consider caching resolved dispatch decisions only after
+    correctness is established.
+-   [ ] Preserve graph optimization and composite-operation behavior.
+
+### Tests
+
+-   [ ] Eager forward and backward tests.
+-   [ ] Graph forward and backward tests.
+-   [ ] Unsupported-gradient dtype tests.
+-   [ ] Repeated graph execution tests.
+-   [ ] CPU/CUDA consistency tests.
+
+### Exit criteria
+
+Runtime dtype handling works through both eager and graph execution for
+the supported operation set.
+
+------------------------------------------------------------------------
+
+## Phase 9 --- Hardening and optimization
+
+### Tasks
+
+-   [ ] Measure dispatch overhead before optimizing it.
+-   [ ] Cache resolved kernel selections if lookup overhead is material.
+-   [ ] Make registry initialization and access thread-safe.
+-   [ ] Define duplicate-registration and registration-order behavior.
+-   [ ] Audit storage lifetime, alignment, aliasing, and device
+    ownership.
+-   [ ] Audit ABI and shared-library constraints before supporting
+    external binary plugins.
+-   [ ] Add diagnostics that report operation, input dtypes, device, and
+    available implementations.
+-   [ ] Run sanitizers and the full CPU/CUDA test suite.
+-   [ ] Document dtype and kernel extension contracts.
+
+### Exit criteria
+
+The new system is stable under repeated execution, concurrent use where
+supported, and the full regression suite.
+
+------------------------------------------------------------------------
+
+## Explicitly out of scope for the first implementation
+
+-   `std::variant`-based storage.
+-   Automatic support for every operation when a dtype is registered.
+-   Dynamic loading of third-party kernel libraries.
+-   A universal type-conversion/promotion system.
+-   Kernel fusion and graph-level kernel optimization changes.
+-   Dispatch caching before profiling demonstrates a need.
+
+## Suggested first milestone
+
+Do not implement all phases in one branch.
+
+The first useful milestone should be:
+
+1.  Phase 0 audit.
+2.  Phase 1 built-in dtype identifiers and traits.
+3.  Phase 2 minimal dtype descriptor.
+4.  A small Phase 3 storage prototype.
+5.  One end-to-end Phase 5 dispatch test using a simple operation.
+
+That milestone will validate the central design before the public Tensor
+API and the rest of LearnDeep are migrated.
