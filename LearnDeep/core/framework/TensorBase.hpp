@@ -25,6 +25,10 @@ public:
 
   virtual void *rawData() = 0;
   virtual const void *rawData() const = 0;
+
+  // Runtime-polymorphic data dump used by graph traversal so non-float64
+  // data nodes print their own element type.
+  virtual void printData() = 0;
 };
 
 #endif // LEARNDEEP_CORE_FRAMEWORK_TENSOR_BASE_HPP

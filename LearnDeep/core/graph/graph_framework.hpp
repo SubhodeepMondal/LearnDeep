@@ -6,6 +6,7 @@
 #include <iostream>
 #include <queue>
 #include <stdfloat>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -27,6 +28,9 @@ std::string functionsToString(Functions func);
 template <typename T> class Tensor;
 class TensorBase;
 namespace tf {
+namespace dtype {
+struct descriptor;
+}
 namespace ops {
 class behavior;
 } // namespace ops
@@ -38,14 +42,15 @@ using Ops = tf::ops::behavior;
 
 class Graph {
   std::unordered_set<TensorBase *> tensors_to_be_spared;
-  std::unordered_set<Tensor<std::float64_t> *> data_nodes;
+  std::unordered_set<TensorBase *> data_nodes;
   std::unordered_set<Ops *> ops_nodes;
-  std::unordered_set<Tensor<std::float64_t> *> grad_data_nodes;
+  std::unordered_set<TensorBase *> grad_data_nodes;
   std::unordered_set<Ops *> grad_ops_nodes;
   std::unordered_map<unsigned long, node *> graph;
   std::unordered_map<unsigned long, node *> auto_diff_graph;
-  std::unordered_map<unsigned long, Tensor<std::float64_t> *> inject_gradient;
+  std::unordered_map<unsigned long, TensorBase *> inject_gradient;
   std::stack<node *> ops_stack;
+  std::string_view dtype_name_;
   bool is_valid_graph;
   bool release_graph_resource;
   bool release_autograd_graph_resoruce;
@@ -53,6 +58,10 @@ class Graph {
   node *root_node;
   node *gradient_root_node;
   node *gradient_ops_root_node;
+
+  void register_dtype(TensorBase *t, const char *where);
+  Tensor<std::float64_t> *require_float64_gradient(TensorBase *t,
+                                                   const char *where) const;
 
   void dfs(node *start_node, std::unordered_set<node *> &visited,
            Functions func);
@@ -71,21 +80,25 @@ public:
   }
   ~Graph();
 
-  void addNode(Tensor<std::float64_t> *input_node);
+  // Runtime dtype identity retained by data/gradient nodes (KAN-44 phase 8).
+  std::string_view dtype_name() const { return dtype_name_; }
+  const tf::dtype::descriptor *dtype_descriptor() const;
+
+  void addNode(TensorBase *input_node);
 
   void addNode(Ops *ops);
 
-  void addGradientNode(Tensor<std::float64_t> *input_node);
+  void addGradientNode(TensorBase *input_node);
 
   void addGradientNode(Ops *ops);
 
-  void addEdge(Tensor<std::float64_t> *src, Ops *dst);
+  void addEdge(TensorBase *src, Ops *dst);
 
-  void addEdge(Ops *src, Tensor<std::float64_t> *dst);
+  void addEdge(Ops *src, TensorBase *dst);
 
-  void addGradientEdge(Tensor<std::float64_t> *src, Ops *dst);
+  void addGradientEdge(TensorBase *src, Ops *dst);
 
-  void addGradientEdge(Ops *src, Tensor<std::float64_t> *dst);
+  void addGradientEdge(Ops *src, TensorBase *dst);
 
   void createGradientGraph();
 
@@ -103,8 +116,8 @@ public:
   Tensor<std::float64_t> *
   getGradientTensor(Tensor<std::float64_t> *input_tensor);
 
-  void injectGradient(Tensor<std::float64_t> *gradient_for,
-                      Tensor<std::float64_t> *injection_gradient);
+  void injectGradient(TensorBase *gradient_for,
+                      TensorBase *injection_gradient);
 
   void setTensorToBeSpared(
       const std::unordered_set<TensorBase *> &tensors_to_be_spared);

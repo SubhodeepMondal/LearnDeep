@@ -200,6 +200,8 @@ public:
 
   void run();
 
+  std::string_view graph_dtype_name() const;
+
   tensor get_gradient(tensor &a);
 
   void initialize_gradient();

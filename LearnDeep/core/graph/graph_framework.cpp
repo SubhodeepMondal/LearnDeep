@@ -7,9 +7,19 @@
 
 // Library Leaders
 #include <core/framework/NDynamicArray.h>
+#include <core/framework/tensor_dtype.hpp>
 #include <core/graph/graph_framework.hpp>
 #include <core/ops/opskernel.h>
+#include <stdexcept>
+#include <string>
 #include <unordered_set>
+
+namespace {
+
+// Runtime dtype identity anchor for graphs with no data nodes yet.
+constexpr std::string_view kDefaultGraphDtype = tf::dtype::names::tf_float64;
+
+} // namespace
 
 std::string functionsToString(Functions func) {
   switch (func) {
@@ -34,7 +44,41 @@ std::string functionsToString(Functions func) {
   }
 }
 
-void Graph::addNode(Tensor<std::float64_t> *input_node) {
+const tf::dtype::descriptor *Graph::dtype_descriptor() const {
+  return tf::dtype::descriptor_of(dtype_name_.empty() ? kDefaultGraphDtype
+                                                      : dtype_name_);
+}
+
+void Graph::register_dtype(TensorBase *t, const char *where) {
+  if (!t)
+    return;
+  const std::string_view name = t->dtypeDescriptor().name;
+  if (!tf::dtype::descriptor_of(name))
+    throw std::runtime_error(std::string(where) + ": unknown dtype '" +
+                             std::string(name) + "'");
+  if (dtype_name_.empty()) {
+    dtype_name_ = name;
+  } else if (dtype_name_ != name) {
+    throw std::runtime_error(std::string(where) + ": dtype mismatch (graph '" +
+                             std::string(dtype_name_) + "', node '" +
+                             std::string(name) + "')");
+  }
+}
+
+Tensor<std::float64_t> *
+Graph::require_float64_gradient(TensorBase *t, const char *where) const {
+  if (!t)
+    return nullptr;
+  if (t->dtypeDescriptor().name != tf::dtype::names::tf_float64)
+    throw std::runtime_error(std::string(where) + ": unsupported gradient dtype '" +
+                             std::string(t->dtypeDescriptor().name) + "'");
+  return static_cast<Tensor<std::float64_t> *>(t);
+}
+
+void Graph::addNode(TensorBase *input_node) {
+  if (!input_node)
+    return;
+  register_dtype(input_node, "Graph::addNode");
   if (data_nodes.count(input_node) == 0) {
     data_nodes.insert(input_node);
     // Create a new node for the input tensor and add it to the graph
@@ -53,7 +97,7 @@ void Graph::addNode(Ops *ops) {
   }
 }
 
-void Graph::addEdge(Tensor<std::float64_t> *src, Ops *dst) {
+void Graph::addEdge(TensorBase *src, Ops *dst) {
   node *src_node = graph[reinterpret_cast<unsigned long>(src)];
   node *dst_node = graph[reinterpret_cast<unsigned long>(dst)];
   if (src_node && dst_node) {
@@ -63,7 +107,7 @@ void Graph::addEdge(Tensor<std::float64_t> *src, Ops *dst) {
   }
 }
 
-void Graph::addEdge(Ops *src, Tensor<std::float64_t> *dst) {
+void Graph::addEdge(Ops *src, TensorBase *dst) {
   node *src_node = graph[reinterpret_cast<unsigned long>(src)];
   node *dst_node = graph[reinterpret_cast<unsigned long>(dst)];
   if (src_node && dst_node) {
@@ -73,7 +117,10 @@ void Graph::addEdge(Ops *src, Tensor<std::float64_t> *dst) {
   }
 }
 
-void Graph::addGradientNode(Tensor<std::float64_t> *input_node) {
+void Graph::addGradientNode(TensorBase *input_node) {
+  if (!input_node)
+    return;
+  register_dtype(input_node, "Graph::addGradientNode");
   if (!grad_data_nodes.count(input_node) && !data_nodes.count(input_node)) {
     grad_data_nodes.insert(input_node);
     // Create a new node for the input tensor and add it to the graph
@@ -93,7 +140,7 @@ void Graph::addGradientNode(Ops *ops) {
   }
 }
 
-void Graph::addGradientEdge(Tensor<std::float64_t> *src, Ops *dst) {
+void Graph::addGradientEdge(TensorBase *src, Ops *dst) {
   node *src_node = auto_diff_graph[reinterpret_cast<unsigned long>(src)];
   node *dst_node = auto_diff_graph[reinterpret_cast<unsigned long>(dst)];
   if (src_node && dst_node) {
@@ -104,7 +151,7 @@ void Graph::addGradientEdge(Tensor<std::float64_t> *src, Ops *dst) {
   }
 }
 
-void Graph::addGradientEdge(Ops *src, Tensor<std::float64_t> *dst) {
+void Graph::addGradientEdge(Ops *src, TensorBase *dst) {
   node *src_node = auto_diff_graph[reinterpret_cast<unsigned long>(src)];
   node *dst_node = auto_diff_graph[reinterpret_cast<unsigned long>(dst)];
   if (src_node && dst_node) {
@@ -237,6 +284,23 @@ void Graph::createGradientGraph() {
     std::cerr << "Graph is not valid for reverse mode autodiff.\n";
     return;
   }
+
+  // Backward kernels are selected by op and dtype. Reject unsupported gradient
+  // dtypes before allocating gradient tensors; registering a dtype for storage
+  // or forward kernels does not make it differentiable.
+  const std::string_view graph_dtype =
+      dtype_name_.empty() ? kDefaultGraphDtype : dtype_name_;
+  for (Ops *op : ops_nodes) {
+    const auto contract = op->dtype_constraints();
+    if (!contract.supports_gradient_dtype(graph_dtype))
+      throw std::runtime_error(
+          "Graph::createGradientGraph: unsupported gradient dtype '" +
+          std::string(graph_dtype) + "' for op '" +
+          std::string(contract.operation.empty() ? "unknown"
+                                                 : contract.operation) +
+          "'");
+  }
+
   std::unordered_set<node *> visited;
   dfs(root_node, visited, Functions::reverse_mode_autodiff);
 
@@ -275,14 +339,16 @@ void Graph::getIncomingGradientForOpsNode(
       reinterpret_cast<unsigned long>(output_node_for_ops->tensor);
 
   if (inject_gradient.find(node_output_tensor_long) != inject_gradient.end()) {
-    gradient_tensors.push_back(inject_gradient[node_output_tensor_long]);
+    gradient_tensors.push_back(require_float64_gradient(
+        inject_gradient[node_output_tensor_long], "Graph::getGradient"));
   } else {
 
     if (output_node_for_ops->output_nodes.size()) {
       for (node *output : output_node_for_ops->output_nodes)
         if (output->node_type == type::compute)
           gradient_tensors.push_back(output->ops->getOutgoingGradientTensor(
-              output_node_for_ops->tensor));
+              require_float64_gradient(output_node_for_ops->tensor,
+                                       "Graph::getGradient")));
     }
   }
 }
@@ -298,20 +364,29 @@ Graph::getGradientTensor(Tensor<std::float64_t> *input_tensor) {
     LOG(WARNING) << "This is parent data node,\nthere is no gradient "
                     "accumulation.\nso, gradient might be inconsistent.\n";
     node *ops_node = input_node->output_nodes[0];
-    return ops_node->ops->getOutgoingGradientTensor(input_tensor);
+    return require_float64_gradient(
+        ops_node->ops->getOutgoingGradientTensor(input_tensor),
+        "Graph::getGradientTensor");
   } else if (!input_node->output_nodes.size()) {
     LOG(INFO) << "This is an end node, this doesn't have any gradient\n";
     return nullptr;
   } else {
     node *ops_node = input_node->input_nodes[0];
-    return ops_node->ops->getIncomingGradientTensor(input_tensor);
+    return require_float64_gradient(
+        ops_node->ops->getIncomingGradientTensor(input_tensor),
+        "Graph::getGradientTensor");
   }
 }
 
-void Graph::injectGradient(Tensor<std::float64_t> *gradient_for,
-                           Tensor<std::float64_t> *injection_gradient) {
+void Graph::injectGradient(TensorBase *gradient_for,
+                           TensorBase *injection_gradient) {
   auto find_data_node = data_nodes.find(gradient_for);
   if (find_data_node != data_nodes.end()) {
+    if (injection_gradient && dtype_name_ != injection_gradient->dtypeDescriptor().name)
+      throw std::runtime_error(
+          "Graph::injectGradient: dtype mismatch (graph '" +
+          std::string(dtype_name_) + "', gradient '" +
+          std::string(injection_gradient->dtypeDescriptor().name) + "')");
     this->inject_gradient[reinterpret_cast<unsigned long>(gradient_for)] =
         injection_gradient;
   } else {
@@ -334,9 +409,23 @@ void Graph::topo_schedule_ops(std::unordered_set<Ops *> ops_nodes,
     return;
   }
 
+  // Validate every op's forward dtype capability before scheduling kernels.
+  const std::string_view graph_dtype =
+      dtype_name_.empty() ? kDefaultGraphDtype : dtype_name_;
+  for (Ops *op : ops_nodes) {
+    const auto contract = op->dtype_constraints();
+    if (!contract.supports_dtype(graph_dtype))
+      throw std::runtime_error(
+          "topo_schedule_ops: unsupported dtype '" + std::string(graph_dtype) +
+          "' for op '" +
+          std::string(contract.operation.empty() ? "unknown"
+                                                 : contract.operation) +
+          "'");
+  }
+
   // Map each tensor to the op that produced it (producer). A tensor may be a
   // data node (no producer).
-  std::unordered_map<Tensor<std::float64_t> *, Ops *> tensor_producer;
+  std::unordered_map<TensorBase *, Ops *> tensor_producer;
   for (Ops *op : ops_nodes) {
     // for (auto *out : op->outputs()) {
     // If two ops produce the same tensor pointer it's an error; otherwise
@@ -440,7 +529,7 @@ Graph::~Graph() {
   }
 
   LOG(INFO) << "Total data node in graph: " << data_nodes.size() << "\n";
-  for (Tensor<std::float64_t> *data_node : data_nodes)
+  for (TensorBase *data_node : data_nodes)
     if (!this->tensors_to_be_spared.count(data_node))
       delete data_node;
 
@@ -454,7 +543,7 @@ Graph::~Graph() {
   // deleting gradient graph
   LOG(INFO) << "Total data node in gradient graph: " << grad_data_nodes.size()
             << "\n";
-  for (Tensor<std::float64_t> *grad_data_node : grad_data_nodes)
+  for (TensorBase *grad_data_node : grad_data_nodes)
     if (!data_nodes.count(grad_data_node))
       if (!this->tensors_to_be_spared.count(grad_data_node))
         delete grad_data_node;

@@ -332,6 +332,10 @@ void tf::graph_context::run() {
   static_cast<GraphContext *>(this->graph_ctx)->run();
 }
 
+std::string_view tf::graph_context::graph_dtype_name() const {
+  return static_cast<const GraphContext *>(this->graph_ctx)->dtype_name();
+}
+
 void tf::graph_context::initialize_gradient() {
   static_cast<GraphContext *>(this->graph_ctx)->graph_initialize_gradient();
 }

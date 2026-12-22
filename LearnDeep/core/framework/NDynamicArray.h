@@ -123,7 +123,7 @@ public:
 
   void printDimensions() const;
 
-  void printData();
+  void printData() override;
 
   void printLinearData();
 

@@ -7,6 +7,7 @@
 #include <vector>
 
 template <typename T> class Tensor;
+class TensorBase;
 namespace tf {
 namespace ops {
 class behavior;
@@ -29,12 +30,12 @@ public:
   std::vector<node *> output_nodes;
 
   // node atributes
-  Tensor<std::float64_t> *tensor;
+  TensorBase *tensor;
   Ops *ops;
 
   type node_type;
 
-  node(unsigned long id, type t, Tensor<std::float64_t> *input = nullptr,
+  node(unsigned long id, type t, TensorBase *input = nullptr,
        Ops *ops = nullptr)
       : node_id(id), node_type(t), tensor(input), ops(ops){};
 

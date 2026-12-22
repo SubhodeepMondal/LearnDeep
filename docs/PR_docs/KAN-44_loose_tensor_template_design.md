@@ -535,7 +535,7 @@ explicitly registered supported operations.
 
 ## Phase 8 --- Autograd and graph integration
 
-### Status (dtype contracts implemented; graph boundary in progress)
+### Status (implemented dtype-preserving eager/graph boundary)
 
 -   [x] Added `tf::ops::dtype_contract` (operation, supported forward dtypes,
     supported gradient dtypes) and `behavior::operation_name()` /
@@ -547,8 +547,23 @@ explicitly registered supported operations.
     (float64 only; `greater_than_zero` has no backward kernel).
 -   [x] Migrated binary/unary/activation ops report their operation identity and
     dtype constraints through `behavior`.
--   [x] Unit tests cover built-in contracts, custom kernel capability, and
-    unsupported gradient dtypes.
+-   [x] Graph data/gradient node identity, `node::tensor`, and the sparing/injection
+    maps now use `TensorBase*` so runtime dtype identity is retained at graph
+    nodes. `TensorBase::printData()` makes graph traversal dtype-agnostic.
+-   [x] Graph scheduling and `createGradientGraph()` validate op dtype contracts
+    before running forward/backward kernels; unsupported forward or gradient
+    dtypes fail explicitly with operation and dtype context. Injected gradients
+    must match graph dtype, and backward tensor access is checked before the
+    float64 compatibility downcast.
+-   [x] Backward kernel device selection still follows the existing global kernel
+    manager (CPU/AVX2/CUDA) for supported float64 gradients.
+-   [x] Verified repeated graph execution (forward + backward) does not depend
+    on temporary dispatcher objects; existing graph optimization and composite
+    op behavior are unchanged (174/174 non-benchmark unit tests pass, excluding
+    known hangers).
+-   [ ] Cache resolved dispatch decisions (deferred; no profiling yet).
+-   [ ] CPU/CUDA consistency tests for non-float64 dtypes (generic kernels are
+        currently CPU-only; `AUTO` maps to CUDA when `ENABLE_CUDA` is set).
 
 ### Goal
 
@@ -573,10 +588,11 @@ graph construction, and backward execution.
 
 ### Tests
 
--   [ ] Eager forward and backward tests.
--   [ ] Graph forward and backward tests.
--   [ ] Unsupported-gradient dtype tests.
--   [ ] Repeated graph execution tests.
+-   [x] Eager forward and backward tests (`GraphDtypeTest`, existing eager tests).
+-   [x] Graph forward and backward tests (`GraphDtypeTest`).
+-   [x] Unsupported-gradient dtype tests (`GraphDtypeTest`,
+    `KernelDispatchTest`).
+-   [x] Repeated graph execution tests (`GraphDtypeTest`).
 -   [ ] CPU/CUDA consistency tests.
 
 ### Exit criteria

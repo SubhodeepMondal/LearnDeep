@@ -25,6 +25,8 @@ public:
 
   void run() { graph->compute(); }
 
+  std::string_view dtype_name() const { return graph->dtype_name(); }
+
   std::vector<void *> get_data_nodes() { return graph->getDataNodes(); }
 
   void graph_compute_gradeint() { graph->computeGradient(); }
