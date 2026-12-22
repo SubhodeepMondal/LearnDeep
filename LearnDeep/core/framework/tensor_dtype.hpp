@@ -5,8 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 
 namespace tf {
 namespace dtype {
@@ -192,11 +195,65 @@ constexpr const descriptor *descriptor_of(DataType dt) {
     static constexpr descriptor d = descriptor_of<bool>();
     return &d;
   }
+  case DataType::tf_custom:
+    // Custom dtypes are identified by their registered string name;
+    // the enum sentinel alone cannot identify a specific custom type.
+    return nullptr;
   }
   return nullptr;
 }
 
-constexpr const descriptor *descriptor_of(std::string_view name) {
+// --- User-defined dtype registration (KAN-44 phase 7) ---
+inline const descriptor *descriptor_of(std::string_view name);
+
+// A custom scalar must be default-constructible, copy-assignable, and
+// streamable (for Tensor<T>::printData). Storage uses value-initialization
+// and element-wise copy, so non-trivial types are safe. Random
+// initialization is only defined for built-in numeric scalars.
+namespace detail {
+
+struct custom_dtype_entry {
+  descriptor desc;
+  const void *type_token;
+};
+
+inline std::unordered_map<std::string_view, custom_dtype_entry> &
+custom_dtype_registry() {
+  static std::unordered_map<std::string_view, custom_dtype_entry> registry;
+  return registry;
+}
+
+template <typename T> inline const void *type_token() {
+  static const char token = 0;
+  return &token;
+}
+
+} // namespace detail
+
+// Registers a user-defined scalar type under a stable string identifier.
+// Idempotent for the same (type, name) pair across translation units;
+// throws std::runtime_error on empty/built-in names or conflicting mappings.
+template <SupportedDType T>
+inline DataType register_custom_dtype(std::string_view name) {
+  const void *token = detail::type_token<T>();
+  auto &registry = detail::custom_dtype_registry();
+  for (const auto &[existing_name, entry] : registry) {
+    if (entry.type_token == token) {
+      if (existing_name != name)
+        throw std::runtime_error("Custom C++ type already registered as '" +
+                                 std::string(existing_name) + "'");
+      return DataType::tf_custom; // idempotent across translation units
+    }
+  }
+  if (name.empty() || descriptor_of(name) != nullptr)
+    throw std::runtime_error("Custom dtype name '" + std::string(name) +
+                             "' is empty or already registered");
+
+  registry.emplace(name, detail::custom_dtype_entry{descriptor_of<T>(), token});
+  return DataType::tf_custom;
+}
+
+inline const descriptor *descriptor_of(std::string_view name) {
   if (name == names::tf_bfloat16) return descriptor_of(DataType::tf_bfloat16);
   if (name == names::tf_float16) return descriptor_of(DataType::tf_float16);
   if (name == names::tf_float32) return descriptor_of(DataType::tf_float32);
@@ -210,10 +267,30 @@ constexpr const descriptor *descriptor_of(std::string_view name) {
   if (name == names::tf_uint32) return descriptor_of(DataType::tf_uint32);
   if (name == names::tf_uint64) return descriptor_of(DataType::tf_uint64);
   if (name == names::tf_bool) return descriptor_of(DataType::tf_bool);
-  return nullptr;
+
+  const auto &registry = detail::custom_dtype_registry();
+  auto it = registry.find(name);
+  return it == registry.end() ? nullptr : &it->second.desc;
 }
 
 } // namespace dtype
 } // namespace tf
+
+#define TF_DTYPE_CONCAT_IMPL(a, b) a##b
+#define TF_DTYPE_CONCAT(a, b) TF_DTYPE_CONCAT_IMPL(a, b)
+
+// Invoke at global namespace scope. Registration is separate from kernel
+// registration: a custom dtype supports only operations explicitly registered
+// for it.
+#define REGISTER_DTYPE(CppType, NameLiteral)                                   \
+  namespace tf::dtype {                                                        \
+  template <> struct dtype_traits<CppType> {                                  \
+    using type = CppType;                                                      \
+    static constexpr std::string_view name = (NameLiteral);                    \
+    static constexpr DataType data_type = DataType::tf_custom;                 \
+  };                                                                           \
+  inline const bool TF_DTYPE_CONCAT(custom_dtype_registration_, __LINE__) =    \
+      register_custom_dtype<CppType>(NameLiteral);                             \
+  }
 
 #endif // LEARNDEEP_CORE_FRAMEWORK_TENSOR_DTYPE_HPP

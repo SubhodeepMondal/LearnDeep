@@ -3,7 +3,25 @@
 
 #include <gtest/gtest.h>
 
+#include <ostream>
 #include <type_traits>
+
+namespace {
+
+struct MyScalar {
+  double value{0.0};
+  MyScalar() = default;
+  explicit MyScalar(double v) : value(v) {}
+  bool operator==(const MyScalar &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const MyScalar &s) {
+  return os << s.value;
+}
+
+} // namespace
+
+REGISTER_DTYPE(MyScalar, "my_scalar");
 
 TEST(DTypeTest, BuiltInTraitsMapToExpectedNamesAndEnums) {
   EXPECT_EQ(tf::dtype::dtype_traits<std::float64_t>::name, "tf_float64");
@@ -124,6 +142,66 @@ TEST(DTypeTest, TypedStorageCopyMoveAndCheckedAccess) {
   EXPECT_EQ(copy.getDataType(), tf::dtype::data_type_of<std::float32_t>());
 }
 
+
+TEST(DTypeTest, CustomDTypeRegistrationAndLookup) {
+  EXPECT_EQ(tf::dtype::dtype_traits<MyScalar>::name, "my_scalar");
+  EXPECT_EQ(tf::dtype::data_type_of<MyScalar>(), DataType::tf_custom);
+
+  const auto *desc = tf::dtype::descriptor_of("my_scalar");
+  ASSERT_NE(desc, nullptr);
+  EXPECT_EQ(desc->name, "my_scalar");
+  EXPECT_EQ(desc->size, sizeof(MyScalar));
+  EXPECT_EQ(desc->alignment, alignof(MyScalar));
+  EXPECT_EQ(desc->data_type, DataType::tf_custom);
+  EXPECT_TRUE(desc->valid());
+
+  // Enum sentinel alone cannot distinguish custom types.
+  EXPECT_EQ(tf::dtype::descriptor_of(DataType::tf_custom), nullptr);
+  EXPECT_EQ(tf::dtype::descriptor_of("not_registered"), nullptr);
+}
+
+TEST(DTypeTest, CustomDTypeRejectsConflictsAndBuiltInNames) {
+  EXPECT_THROW(tf::dtype::register_custom_dtype<MyScalar>(""),
+               std::runtime_error);
+  EXPECT_THROW(tf::dtype::register_custom_dtype<MyScalar>("tf_float64"),
+               std::runtime_error);
+  EXPECT_THROW(tf::dtype::register_custom_dtype<MyScalar>("other_name"),
+               std::runtime_error);
+  EXPECT_THROW(tf::dtype::register_custom_dtype<std::float64_t>("my_scalar"),
+               std::runtime_error);
+  // Idempotent for the same (type, name) pair.
+  EXPECT_EQ(tf::dtype::register_custom_dtype<MyScalar>("my_scalar"),
+            DataType::tf_custom);
+}
+
+TEST(DTypeTest, CustomTypedStorageLifecycleAndCheckedAccess) {
+  unsigned dims[2] = {2, 2};
+  Tensor<MyScalar> a(2, dims, DataType::tf_custom);
+  ASSERT_NE(a.getData(), nullptr);
+  EXPECT_DOUBLE_EQ(a.getData()[0].value, 0.0); // value-initialized
+
+  MyScalar vals[4] = {MyScalar{1}, MyScalar{2}, MyScalar{3}, MyScalar{4}};
+  a.initData(vals);
+  EXPECT_DOUBLE_EQ(a.dataAs<MyScalar>()[3].value, 4.0);
+  EXPECT_EQ(a.dataAs<std::float64_t>(), nullptr);
+
+  Tensor<MyScalar> copy(a);
+  EXPECT_EQ(copy.getDataType(), DataType::tf_custom);
+  EXPECT_EQ(copy.dtypeDescriptor().name, "my_scalar");
+  EXPECT_DOUBLE_EQ(copy.dataAs<MyScalar>()[2].value, 3.0);
+  copy.dataAs<MyScalar>()[0] = MyScalar{9};
+  EXPECT_DOUBLE_EQ(a.dataAs<MyScalar>()[0].value, 1.0);
+
+  Tensor<MyScalar> moved(std::move(copy));
+  EXPECT_EQ(moved.getDataType(), DataType::tf_custom);
+  EXPECT_DOUBLE_EQ(moved.dataAs<MyScalar>()[0].value, 9.0);
+
+  TensorBase *base = &moved;
+  EXPECT_EQ(base->getDataType(), DataType::tf_custom);
+  EXPECT_EQ(base->dtypeDescriptor().name, "my_scalar");
+  moved.initRandData(-1.0, 1.0); // safe default fill for custom scalars
+  EXPECT_DOUBLE_EQ(moved.getData()[0].value, 0.0);
+}
 
 static_assert(tf::dtype::SupportedDType<std::float64_t>);
 static_assert(tf::dtype::SupportedDType<std::int8_t>);

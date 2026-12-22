@@ -439,6 +439,26 @@ with equivalent numerical and gradient behavior.
 
 ## Phase 7 --- User-defined dtype support
 
+### Status (dtype registration and storage slice)
+
+-   [x] Added `DataType::tf_custom` sentinel so custom dtypes can use the
+    compact enum bridge while identity is their stable string name.
+-   [x] Added `REGISTER_DTYPE(CppType, "name")` and
+    `tf::dtype::register_custom_dtype<T>`, with idempotent same-type
+    registration and explicit rejection of duplicate names/conflicting
+    C++ type mappings.
+-   [x] Extended `tf::dtype::descriptor_of(std::string_view)` to consult
+    the custom descriptor registry; `descriptor_of(DataType::tf_custom)`
+    deliberately returns `nullptr`.
+-   [x] Moved `Tensor<T>` definitions into `NDynamicArray.tpp` (included by
+    `NDynamicArray.h`) so user-defined scalars can instantiate typed
+    storage in their own translation units; replaced raw `memset`/`memcpy`
+    with value-initialization and element-wise copy.
+-   [x] Documented custom dtype contract (default-constructible,
+    copy-assignable, streamable; random init is built-in numeric only).
+-   [ ] Define/deliver custom operation kernel registration and execution
+    through the dispatch boundary.
+
 ### Goal
 
 Allow users to introduce a C++ element type and make it available to
@@ -479,9 +499,9 @@ backends.
 
 ### Tests
 
--   [ ] Register and retrieve a custom dtype.
--   [ ] Reject duplicate identifiers and conflicting type mappings.
--   [ ] Allocate and destroy custom typed storage.
+-   [x] Register and retrieve a custom dtype.
+-   [x] Reject duplicate identifiers and conflicting type mappings.
+-   [x] Allocate, copy, move, and inspect custom typed storage.
 -   [ ] Verify unsupported operations fail clearly.
 -   [ ] Register and execute one custom operation kernel.
 

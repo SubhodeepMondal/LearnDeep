@@ -18,6 +18,7 @@ typedef enum DataType {
   tf_uint32,
   tf_uint64,
   tf_bool,
+  tf_custom, // user-defined dtype; identity is its registered string name
 } DataType;
 
 template<DataType T>

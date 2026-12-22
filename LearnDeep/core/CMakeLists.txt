@@ -40,6 +40,7 @@ set(COMBINED_RESORCES
     framework/log_config.hpp
     framework/NDynamicArray.h
     framework/NDynamicArray.cpp
+    framework/NDynamicArray.tpp
 
 
     LAS/CPULibrary.h
