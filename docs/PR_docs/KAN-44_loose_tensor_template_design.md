@@ -226,6 +226,9 @@ built-in dtype.
     for non-float64/runtime-allocated typed storage.
 -   [ ] Expand typed-storage factory for supported built-ins (beyond float64)
     once template instantiation/dispatch strategy is selected.
+    (Attempted explicit instantiation for all enum dtypes; blocked for now by
+    `initRandData`/type semantics and broader typed-kernel gaps. Reverted to
+    float64-only instantiation to keep build green.)
 -   [ ] Define CPU versus CUDA storage behavior explicitly (current CUDA
     path remains host-buffer + copy).
 -   [ ] Add copy/move/alias/view/resize contract tests for new storage path.
@@ -261,11 +264,15 @@ built-in dtypes.
 -   [x] Added runtime dtype inspection on `tf::tensor`: `dtype_name()`.
 -   [x] Added checked typed access on `tf::tensor`: `data<T>()` (returns
     `nullptr` on null/dtype mismatch).
+-   [x] Added minimal runtime-dtype factory seam (`make_tensor_storage`) and
+    routed `tf::tensor` allocation through it.
 -   [ ] Store/reference tensor metadata through non-templated storage base
     pointer (`TensorBase*`) inside `tf::tensor` (currently still stores
-    `Tensor<std::float64_t>*`).
+    `Tensor<std::float64_t>*`). *Attempted in this phase; reverted after
+    graph/autograd regressions (segfault in gradient tests) — needs staged
+    graph/ownership identity migration.*
 -   [ ] Add construction/factory functions for runtime dtype-selected
-    typed storage.
+    typed storage beyond float64.
 -   [ ] Define output allocation rules by dtype descriptor (remove
     float64-only allocation assumptions in ops API).
 

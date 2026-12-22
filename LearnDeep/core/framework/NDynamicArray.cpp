@@ -301,11 +301,17 @@ void Tensor<T>::initPartialData(unsigned index, unsigned n, T *data_source) {
 template <typename T>
 void Tensor<T>::initRandData(double lower_limit, double upper_limit) {
   std::default_random_engine generator;
-  std::uniform_real_distribution<T> distribution((0 + lower_limit),
-                                                 (1 * upper_limit));
-
-  for (int i = 0; i < nElem; i++) {
-    data[i] = distribution(generator);
+  if constexpr (std::is_floating_point_v<T>) {
+    std::uniform_real_distribution<T> distribution(
+        static_cast<T>(lower_limit), static_cast<T>(upper_limit));
+    for (int i = 0; i < nElem; i++) {
+      data[i] = distribution(generator);
+    }
+  } else {
+    std::uniform_real_distribution<double> distribution(lower_limit, upper_limit);
+    for (int i = 0; i < nElem; i++) {
+      data[i] = static_cast<T>(distribution(generator));
+    }
   }
 }
 
