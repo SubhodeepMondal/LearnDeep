@@ -1,3 +1,4 @@
+#include <api/ops_api.h>
 #include <iterator>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
@@ -8,8 +9,12 @@
 #include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
 #include <core/ops/opskernel.h>
+
+REGISTER_OPS(tf::ops::type::mul,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsmul{};
+             });
 
 void Opsmul::compute() {
 
@@ -135,10 +140,14 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
     }
 
     if (!singleton_axes.empty()) {
-      Ops *reduce_keep_dims = new Opsreducesum(true);
+      tf::ops::config singleton_cfg;
+      singleton_cfg.set(std::string(tf::ops::parameter::keep_dims), true);
+      singleton_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                        singleton_axes);
+      Opsreducesum *reduce_keep_dims = new Opsreducesum();
+      reduce_keep_dims->setConfig(singleton_cfg);
+      reduce_keep_dims->configure(reduce_keep_dims->getConfig());
       reduce_keep_dims->initializeinputs(&input_gradient);
-      reduce_keep_dims->initializeReductionDims(singleton_axes.size(),
-                                                singleton_axes.data());
       Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
       reduce_keep_dims->initializeoutput(reduced);
 
@@ -155,10 +164,13 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       for (unsigned axis = input_rank; axis < output_rank; ++axis)
         trailing_axes.push_back(axis);
 
-      Ops *reduce_trailing_dims = new Opsreducesum();
+      tf::ops::config trailing_cfg;
+      trailing_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                       trailing_axes);
+      Opsreducesum *reduce_trailing_dims = new Opsreducesum();
+      reduce_trailing_dims->setConfig(trailing_cfg);
+      reduce_trailing_dims->configure(reduce_trailing_dims->getConfig());
       reduce_trailing_dims->initializeinputs(&input_gradient);
-      reduce_trailing_dims->initializeReductionDims(trailing_axes.size(),
-                                                    trailing_axes.data());
       Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
       reduce_trailing_dims->initializeoutput(reduced);
 

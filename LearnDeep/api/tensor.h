@@ -18,9 +18,8 @@
 #include <vector>
 
 // Library Headers
-#include <core/framework/MathLibrary.h>
+#include <core/framework/NDynamicArray.h>
 #include <core/graph/graph_context.hpp>
-#include <core/ops/opskernel.h>
 
 class Dense;
 class Layer;

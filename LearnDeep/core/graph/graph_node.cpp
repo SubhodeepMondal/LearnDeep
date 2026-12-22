@@ -3,7 +3,7 @@
 
 // Library Headers
 #include "graph_node.hpp"
-#include <core/framework/MathLibrary.h>
+#include <core/framework/NDynamicArray.h>
 #include <core/ops/opskernel.h>
 
 // void node::addGradient(Graph *autodiff_graph) {

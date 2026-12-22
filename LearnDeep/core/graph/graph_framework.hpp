@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
-// Library Headers
+// LearnDeep Library Headers
 #include "graph_node.hpp"
 
 enum class Functions {
@@ -25,7 +25,15 @@ enum class Gradient_Injection_Method { automatic, forced };
 std::string functionsToString(Functions func);
 
 template <typename T> class Tensor;
-class Ops;
+namespace tf {
+namespace ops {
+class behavior;
+} // namespace ops
+} // namespace tf
+
+// Stable alias used across graph/runtime code. The concrete contract is defined
+// by <api/ops_api.h>; graph headers only need the incomplete type.
+using Ops = tf::ops::behavior;
 
 class Graph {
   std::unordered_set<Tensor<std::float64_t> *> tensors_to_be_spared;

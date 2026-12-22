@@ -6,7 +6,7 @@ is configured separately, after the framework has been built:
 ```bash
 cmake -S custom -B build/custom \
   -DLD_FRAMEWORK_ROOT=/path/to/LearnDeep \
-  -DLD_FRAMEWORK_BUILD_DIR=/path/to/LearnDeep/build/debug
+  -DLD_FRAMEWORK_BUILD_DIR=/path/to/LearnDeep/build
 cmake --build build/custom
 ctest --test-dir build/custom --output-on-failure
 ```
@@ -23,6 +23,8 @@ framework `CMakeLists.txt` is edited to add an experiment here.
 - `callback/` — self-registering custom callback plugin (`custom_callback`
   library): `custom_epoch_limiter`, a callback that stops after a configured
   number of epochs.
+- `ops/` — self-registering custom ops plugin (`custom_ops` library):
+  `custom_negative`, a unary op that negates tensor elements.
 - `test/` — standalone tests, one executable per `.cpp` file. Each includes
   **only** `<api/tensor.h>` and links the built libraries and plugins:
   - `custom_layer_test.cpp` — registration, handle validity, parameter access.
@@ -38,15 +40,18 @@ framework `CMakeLists.txt` is edited to add an experiment here.
   - `custom_callback_test.cpp` — out-of-tree callback registration through
     `REGISTER_CALLBACK`, construction by name and config, id resolution, and
     lifecycle methods, using only the public header.
+  - `custom_ops_test.cpp` — out-of-tree ops registration through `REGISTER_OPS`,
+    creation through `OpsManager`/`tf::ops::registerBehavior`, and a compute
+    check on a small tensor.
   - `data/` — float64 `.bin` reference data used by the integration test.
   - `generate_custom_scale_data.py` — regenerates that data from the notebook.
 - An `optimizer/` experiment area is **deferred**. Custom optimizer plugins are
   not part of the public extension surface yet; use the built-in `"sgd"` key or
   a preconfigured `tf::optimizer::optimizer` handle with `model.compile()`.
 
-Adding a source file to `layer/`, `loss/`, `callback/` or `test/` is picked up
-automatically by the `CONFIGURE_DEPENDS` globs: plugin sources join their
-libraries, test sources become new CTest entries.
+Adding a source file to `layer/`, `loss/`, `callback/`, `ops/` or `test/` is
+picked up automatically by the `CONFIGURE_DEPENDS` globs: plugin sources join
+their libraries, test sources become new CTest entries.
 
 ## Regenerating the integration reference data
 
@@ -80,7 +85,17 @@ handle; no raw optimizer object is exposed to the custom loss.
 actually linked and loaded before a handle is created; without them,
 `--as-needed` linkers may drop an otherwise unreferenced `DT_NEEDED` entry and
 the static initializer would never run. `custom/test/custom_callback_test.cpp`
-uses the equivalent `ld_custom_callbacks_load()` anchor.
+uses the equivalent `ld_custom_callbacks_load()` anchor, and
+`custom/test/custom_ops_test.cpp` uses `ld_custom_ops_load()`.
+
+`REGISTER_OPS` in a custom ops source creates a static initializer that calls
+`tf::ops::registerBehavior(...)` (backed by `OpsManager`/`OpsRegistry`) when the
+plugin is loaded. Factories return raw `tf::ops::behavior *`, but
+`OpsManager::createBehavior()` wraps that in `std::unique_ptr` so callers cannot
+leak an op on an error path. Ownership is handed to the graph only after wiring
+succeeds; eager paths release the op automatically after `compute()`. There is
+still no public op-by-name dispatch handle yet (unlike layer/loss/callback
+handles), so custom ops tests create ops through `OpsManager`.
 
 ## Limitations of the "libraries + public header only" boundary
 
@@ -108,11 +123,17 @@ uses the equivalent `ld_custom_callbacks_load()` anchor.
   the created object. All callback loss/layer access is through the public
   handles (`tf::loss::loss::from_id()`, `tf::layer::layer::from_id()`), so no
   internal registry or graph header is needed.
+- The custom ops extension is **not** a stable public-header-only ABI: the
+  implementation uses `tf::ops::behavior`/`REGISTER_OPS` from `<api/ops_api.h>`
+  but also depends on internal tensor/runtime types (`Tensor<std::float64_t>`,
+  graph/runtime ownership) and currently has no public op-by-name dispatch
+  handle. Custom ops plugins must be recompiled against framework ABI/header
+  changes.
 - The public header itself includes internal headers
-  (`core/framework/MathLibrary.h`, `core/graph/graph_context.hpp`,
-  `core/ops/opskernel.h`), so "public header
-  only" still requires the
-  framework's source-tree include directory at compile time.
+  (`core/framework/NDynamicArray.h`, `core/graph/graph_context.hpp`) and the
+  public API includes (`api/callback_api.hpp`, `api/layer_api.h`,
+  `api/ops_api.h`), so "public header only" still requires the framework's
+  source-tree include directory at compile time.
 - There is no install/export package yet; `custom/CMakeLists.txt` locates
   libraries directly in the framework build tree via `find_library`.
 - No unregister API exists, and symbol visibility is not pinned down. A plugin

@@ -6,7 +6,7 @@
 #include <absl/log/log.h>
 
 // Library Leaders
-#include <core/framework/MathLibrary.h>
+#include <core/framework/NDynamicArray.h>
 #include <core/graph/graph_framework.hpp>
 #include <core/ops/opskernel.h>
 #include <unordered_set>

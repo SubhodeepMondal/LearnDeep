@@ -1,4 +1,5 @@
 #ifdef ENABLE_CUDA
+#include <api/ops_api.h>
 #include <core/LAS/gpu_interface.cuh>
 #endif
 
@@ -11,15 +12,20 @@
 #include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
 #include <core/ops/opskernel.h>
+
+REGISTER_OPS(tf::ops::type::pow,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opspower{};
+             });
 
 Opspower::~Opspower() {}
 
 void Opspower::compute() {
-  if (this->exponent == 0)
+  const unsigned exponent = this->param_or<unsigned>(tf::ops::parameter::exponent, 0u);
+  if (exponent == 0)
     output->initData(1);
-  else if (this->exponent > 0) {
+  else {
     unsigned n_elements = 1;
     for (unsigned i = 0; i < inputs[0]->getNoOfDimensions(); i++) {
       n_elements *= inputs[0]->getDimensions()[i];
@@ -30,7 +36,7 @@ void Opspower::compute() {
 
 #pragma omp parallel for
     for (unsigned i = 0; i < n_elements; i++) {
-      output_data[i] = std::pow(input_data[i], this->exponent);
+      output_data[i] = std::pow(input_data[i], exponent);
     }
   }
 }
@@ -104,9 +110,14 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
 
   // graph setup for calculating derivation temp_grad_tensorsf power
   // operations graph setup for x ^ (n-1)
-  Ops *ops_power = new Opspower();
+  const unsigned exponent = this->param_or<unsigned>(tf::ops::parameter::exponent, 0u);
+  tf::ops::config power_cfg;
+  power_cfg.set(std::string(tf::ops::parameter::exponent),
+                exponent > 0 ? exponent - 1 : 0u);
+  Opspower *ops_power = new Opspower();
+  ops_power->setConfig(power_cfg);
+  ops_power->configure(ops_power->getConfig());
   ops_power->initializeinputs(this->inputs.data());
-  ops_power->initializeExpoent(this->exponent - 1);
   ops_power->initializeoutput(temp_grad_tensors[0]);
 
   gradient_graph->addGradientNode(this->inputs[0]);
@@ -117,9 +128,13 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_power, temp_grad_tensors[0]);
 
   // graph setup for  n * x
-  Ops *ops_scale = new Opsscale();
+  tf::ops::config scale_cfg;
+  scale_cfg.set(std::string(tf::ops::parameter::scale),
+                static_cast<std::float64_t>(exponent));
+  Opsscale *ops_scale = new Opsscale();
+  ops_scale->setConfig(scale_cfg);
+  ops_scale->configure(ops_scale->getConfig());
   ops_scale->initializeinputs(&temp_grad_tensors[0]);
-  ops_scale->initializeScale(this->exponent);
   ops_scale->initializeoutput(temp_grad_tensors[1]);
 
   gradient_graph->addGradientNode(temp_grad_tensors[0]);

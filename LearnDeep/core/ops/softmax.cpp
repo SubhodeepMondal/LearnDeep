@@ -5,9 +5,14 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include <api/ops_api.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::softmax,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opssoftmax{};
+             });
 
 void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   if (!gradient_graph)
@@ -90,11 +95,17 @@ void Opssoftmax::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(ops_mul, mul_output);
 
   // reduce sum
-  Ops *ops_reduce_sum = new Opsreducesum(true);
+  const unsigned axis = this->param_or<unsigned>(tf::ops::parameter::axis, 0u);
+  tf::ops::config reduction_cfg;
+  reduction_cfg.set(std::string(tf::ops::parameter::keep_dims), true);
+  reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                    std::vector<unsigned>{axis});
+  Opsreducesum *ops_reduce_sum = new Opsreducesum();
   Tensor<std::float64_t> *reduce_output = new Tensor(*this->inputs[0]);
 
+  ops_reduce_sum->setConfig(reduction_cfg);
+  ops_reduce_sum->configure(ops_reduce_sum->getConfig());
   ops_reduce_sum->initializeinputs(&mul_output);
-  ops_reduce_sum->initializeReductionDims(1, &this->axis);
   ops_reduce_sum->initializeoutput(reduce_output);
 
   gradient_graph->addGradientNode(mul_output);
@@ -146,21 +157,24 @@ void Opssoftmax::addGradGraph(Graph *gradient_graph) {
 }
 
 void Opssoftmax::compute() {
+  const unsigned nDim = this->inputs[0]->getNoOfDimensions();
+  unsigned axis = this->param_or<unsigned>(tf::ops::parameter::axis, 0u);
+  if (axis >= nDim)
+    axis = nDim - 1; // clamp; caller should have validated
+
   unsigned inner_stride = 1;
-  for (unsigned i = 0; i < this->axis; i++)
+  for (unsigned i = 0; i < axis; i++)
     inner_stride *= this->inputs[0]->getDimensions()[i];
 
-  unsigned softmax_axis_len = this->inputs[0]->getDimensions()[this->axis];
+  unsigned softmax_axis_len = this->inputs[0]->getDimensions()[axis];
   unsigned outer_stride = 1;
-  for (unsigned i = this->axis + 1; i < this->inputs[0]->getNoOfDimensions();
-       i++)
+  for (unsigned i = axis + 1; i < this->inputs[0]->getNoOfDimensions(); i++)
     outer_stride *= this->inputs[0]->getDimensions()[i];
 
   std::float64_t *ptr[2];
   ptr[0] = this->inputs[0]->getData();
   ptr[1] = this->output->getData();
-  kernel_dispatch(ptr, this->axis, softmax_axis_len, inner_stride,
-                  outer_stride);
+  kernel_dispatch(ptr, axis, softmax_axis_len, inner_stride, outer_stride);
 }
 
 void Opssoftmax::initializeinputs(Tensor<std::float64_t> **inputs) {

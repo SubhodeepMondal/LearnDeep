@@ -10,10 +10,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # that). See README.md for the current limitations of that boundary.
 set(LD_FRAMEWORK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH
     "Root of the LearnDeep source tree")
-set(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_ROOT}/build/debug" CACHE PATH
+set(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_ROOT}/build" CACHE PATH
     "Directory containing the built framework libraries")
 get_filename_component(LD_FRAMEWORK_ROOT "${LD_FRAMEWORK_ROOT}" ABSOLUTE)
 get_filename_component(LD_FRAMEWORK_BUILD_DIR "${LD_FRAMEWORK_BUILD_DIR}" ABSOLUTE)
+
+# find_library() caches its result. Drop stale paths when the caller points us
+# at a different framework build tree (e.g. build/debug -> build).
+if(NOT DEFINED LD_CUSTOM_LAST_BUILD_DIR OR
+   NOT "${LD_CUSTOM_LAST_BUILD_DIR}" STREQUAL "${LD_FRAMEWORK_BUILD_DIR}")
+  foreach(library_var IN ITEMS LD_TENSOR_API_LIBRARY LD_LAYER_LIBRARY
+                               LD_CORE_LIBRARY LD_LOSS_LIBRARY
+                               LD_CALLBACK_LIBRARY)
+    unset(${library_var} CACHE)
+  endforeach()
+  set(LD_CUSTOM_LAST_BUILD_DIR "${LD_FRAMEWORK_BUILD_DIR}" CACHE INTERNAL
+      "Framework build directory used for cached library lookups" FORCE)
+endif()
 
 # The public header tree. <api/tensor.h> resolves here, and it transitively
 # includes the core/loss/optimizer headers it needs.
@@ -82,6 +95,18 @@ if(CUSTOM_CALLBACK_SOURCES)
   target_link_libraries(custom_callback PRIVATE ${LD_FRAMEWORK_LIBRARIES})
 endif()
 
+# ---------------------------------------------------------------------------
+# ops/ -- self-registering custom ops plugin
+# ---------------------------------------------------------------------------
+file(GLOB CUSTOM_OPS_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/ops/*.cpp")
+
+if(CUSTOM_OPS_SOURCES)
+  add_library(custom_ops SHARED ${CUSTOM_OPS_SOURCES})
+  target_include_directories(custom_ops PRIVATE "${LD_FRAMEWORK_INCLUDE_DIR}")
+  target_link_libraries(custom_ops PRIVATE ${LD_FRAMEWORK_LIBRARIES})
+endif()
+
 # optimizer/ -- a future experiment area can be added the same way, without
 # touching the framework CMake files.
 
@@ -110,6 +135,9 @@ foreach(test_source IN LISTS CUSTOM_TEST_SOURCES)
   endif()
   if(TARGET custom_callback)
     target_link_libraries(${test_name} PRIVATE custom_callback)
+  endif()
+  if(TARGET custom_ops)
+    target_link_libraries(${test_name} PRIVATE custom_ops)
   endif()
 
   add_test(NAME ${test_name} COMMAND ${test_name})

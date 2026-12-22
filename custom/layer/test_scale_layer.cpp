@@ -1,5 +1,7 @@
 #include "test_scale_layer.hpp"
 
+#include <api/ops_api.h>
+
 // Library Headers
 #include <core/graph/graph_framework.hpp>
 #include <core/graph/graph_manager.hpp>
@@ -33,7 +35,7 @@ TestScaleLayer::operator()(std::vector<tf::tensor> input_tensors) {
     dims.push_back(input_tensors[0].getDimensions()[i]);
 
   // graph_flag = false: inference only, no training graph is created here.
-  this->output_ = input_tensors[0].scale(this->scale_, false);
+  this->output_ = tf::ops::scale(input_tensors[0], this->scale_, false);
   this->layer_outputs.push_back(&this->output_);
   return this->layer_outputs;
 }
@@ -51,7 +53,7 @@ TestScaleLayer::forward(std::vector<const tf::tensor *> &input,
   }
 
   tf::tensor *training_input = &this->training_input_aliases.front();
-  this->training_output_ = training_input->scale(this->scale_);
+  this->training_output_ = tf::ops::scale(*training_input, this->scale_);
   this->training_outputs_.push_back(&this->training_output_);
   return this->training_outputs_;
 }
@@ -62,7 +64,7 @@ TestScaleLayer::calculate(std::vector<tf::tensor> inputs) {
   if (inputs.size() != 1)
     return result;
 
-  result.emplace_back(inputs[0].scale(this->scale_, false));
+  result.emplace_back(tf::ops::scale(inputs[0], this->scale_, false));
   return result;
 }
 

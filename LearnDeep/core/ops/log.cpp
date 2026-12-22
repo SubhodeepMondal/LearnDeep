@@ -1,14 +1,18 @@
 #include "opskernel.h"
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
 
 // Library Headers
 #include "kernelmanager.h"
-#include "opskernel.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::log,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opslog{};
+             });
 
 void Opslog::addGradGraph(Graph *gradient_graph) {
   // .......... reverse mode autodiff graph .........

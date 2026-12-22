@@ -1,4 +1,6 @@
 #include "opskernel.h"
+#include <string>
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
@@ -10,14 +12,30 @@
 #include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
-#include <core/ops/opskernel.h>
 
 // standard Libery
 #include <algorithm>
 #include <unordered_set>
 
-Opsreducesum::Opsreducesum(bool keep_dims) : keep_dims(keep_dims) {}
+REGISTER_OPS(tf::ops::type::reducesum,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsreducesum{};
+             });
+
+Opsreducesum::Opsreducesum(bool keep_dims) {
+  this->config_.set(std::string(tf::ops::parameter::keep_dims), keep_dims);
+}
+
+void Opsreducesum::configure(const tf::ops::config &config) {
+  // Store for direct configure(cfg) callers; manager already stored via setConfig().
+  if (&config != &this->config_)
+    this->setConfig(config);
+
+  // Normalize reduction axes in-place so all readers see a canonical order.
+  if (auto *axes = this->config_.getAs<std::vector<unsigned>>(
+          std::string(tf::ops::parameter::reduction_dims)))
+    std::sort(axes->begin(), axes->end());
+}
 
 Opsreducesum::~Opsreducesum() {
   if (this->arr)
@@ -105,6 +123,12 @@ void Opsreducesum::addGradGraph(Graph *gradient_graph) {
 }
 
 void Opsreducesum::compute() {
+  const std::vector<unsigned> *axes_ptr =
+      this->param<std::vector<unsigned>>(tf::ops::parameter::reduction_dims);
+  static const std::vector<unsigned> empty_axes;
+  const std::vector<unsigned> &reduction_dims = axes_ptr ? *axes_ptr : empty_axes;
+  const unsigned no_of_reduction_dim =
+      static_cast<unsigned>(reduction_dims.size());
 
   unsigned total_elem = this->inputs[0]->getNoOfElem();
   if (this->isFirstRun) {
@@ -150,29 +174,19 @@ void Opsreducesum::initializeinputs(Tensor<std::float64_t> **inputs) {
   if (inputs == nullptr || inputs[0] == nullptr)
     throw std::invalid_argument("reduction requires an input tensor");
   this->inputs.push_back(inputs[0]);
-}
 
-void Opsreducesum::initializeReductionDims(const unsigned n,
-                                           const unsigned *arr) {
-  if (inputs.empty())
-    throw std::logic_error("reduction input must be initialized first");
-  if (n != 0 && arr == nullptr)
-    throw std::invalid_argument("reduction axes cannot be null");
-
-  reduction_dims.clear();
-  this->no_of_reduction_dim = n;
-
-  std::unordered_set<unsigned> seen_axes;
-  const unsigned rank = inputs[0]->getNoOfDimensions();
-  for (unsigned i = 0; i < n; i++) {
-    if (arr[i] >= rank)
-      throw std::invalid_argument("reduction axis is out of range");
-    if (!seen_axes.insert(arr[i]).second)
-      throw std::invalid_argument("reduction axes must be unique");
-    this->reduction_dims.push_back(arr[i]);
+  const std::vector<unsigned> *axes_ptr =
+      this->param<std::vector<unsigned>>(tf::ops::parameter::reduction_dims);
+  if (axes_ptr && !axes_ptr->empty()) {
+    std::unordered_set<unsigned> seen_axes;
+    const unsigned rank = inputs[0]->getNoOfDimensions();
+    for (unsigned axis : *axes_ptr) {
+      if (axis >= rank)
+        throw std::invalid_argument("reduction axis is out of range");
+      if (!seen_axes.insert(axis).second)
+        throw std::invalid_argument("reduction axes must be unique");
+    }
   }
-
-  std::sort(this->reduction_dims.begin(), this->reduction_dims.end());
 }
 
 void Opsreducesum::initializeoutput(Tensor<std::float64_t> *output) {
@@ -181,15 +195,21 @@ void Opsreducesum::initializeoutput(Tensor<std::float64_t> *output) {
   std::vector<unsigned> resultent_dims;
   this->output = output;
 
+  const std::vector<unsigned> *axes_ptr =
+      this->param<std::vector<unsigned>>(tf::ops::parameter::reduction_dims);
+  static const std::vector<unsigned> empty_axes;
+  const std::vector<unsigned> &reduction_dims = axes_ptr ? *axes_ptr : empty_axes;
+  const bool keep_dims =
+      this->param_or<bool>(tf::ops::parameter::keep_dims, false);
+
   unsigned j = 0;
   for (unsigned i = 0; i < inputs[0]->getNoOfDimensions(); i++) {
     // Once all reduced axes have been consumed, every remaining input axis
     // belongs in the result.  Checking j against the number of axes also
     // avoids reading past reduction_dims on the final input dimension.
-    if (j >= this->reduction_dims.size() ||
-        i != this->reduction_dims[j]) {
+    if (j >= reduction_dims.size() || i != reduction_dims[j]) {
       resultent_dims.push_back(inputs[0]->getDimensions()[i]);
-    } else if (this->keep_dims) {
+    } else if (keep_dims) {
       resultent_dims.push_back(1);
       j++;
     } else {

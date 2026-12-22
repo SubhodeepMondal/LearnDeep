@@ -1,3 +1,4 @@
+#include <api/ops_api.h>
 #include <iterator>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
@@ -6,11 +7,15 @@
 // Library Headers
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
 #include <core/ops/opskernel.h>
 
 #include "kernelmanager.h"
 #include "broadcast_validation.hpp"
+
+REGISTER_OPS(tf::ops::type::div,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsdiv{};
+             });
 
 void Opsdiv::compute() {
   unsigned j = 0;

@@ -1,15 +1,19 @@
 #include "opskernel.h"
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
 
 // Library Headers
 #include "kernelmanager.h"
-#include "opskernel.h"
 #include <absl/log/log.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::matmul,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsmatmul{};
+             });
 
 Opsmatmul::~Opsmatmul() {
   LOG(INFO) << "Destroying matmul ops" << std::endl;

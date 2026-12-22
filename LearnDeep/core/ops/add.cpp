@@ -6,12 +6,16 @@
 #endif
 
 // Library Headers
+#include "broadcast_validation.hpp"
 #include "kernelmanager.h"
 #include "opskernel.h"
-#include "broadcast_validation.hpp"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::add,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsadd{};
+             });
 
 void Opsadd::addGradGraph(Graph *gradient_graph) {
   // .......... reverse mode autodiff graph .........
@@ -75,10 +79,13 @@ void Opsadd::addGradGraph(Graph *gradient_graph) {
     // for second input we need to calculate broadcast dimentions and then do a
     // reduction sum then push the incoming gradient to previous layer.
     Tensor<std::float64_t> *reduction_result = new Tensor<std::float64_t>();
-    Ops *opsreducesum = new Opsreducesum();
+    tf::ops::config reduction_cfg;
+    reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
+                      this->broadCastAxies);
+    Opsreducesum *opsreducesum = new Opsreducesum();
+    opsreducesum->setConfig(reduction_cfg);
+    opsreducesum->configure(opsreducesum->getConfig());
     opsreducesum->initializeinputs(&this->incoming_gradient);
-    opsreducesum->initializeReductionDims(this->broadCastAxies.size(),
-                                          this->broadCastAxies.data());
     opsreducesum->initializeoutput(reduction_result);
 
     gradient_graph->addGradientNode(opsreducesum);

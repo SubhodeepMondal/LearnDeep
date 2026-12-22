@@ -1,14 +1,18 @@
 #include "opskernel.h"
+#include <api/ops_api.h>
 #ifdef ENABLE_CUDA
 #include <core/LAS/gpu_interface.cuh>
 #endif
 
 // Library Headers
 #include "kernelmanager.h"
-#include "opskernel.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::scale,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opsscale{};
+             });
 
 void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                   std::string function_name, unsigned *ui_arr,
@@ -63,11 +67,13 @@ void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
 
 void Opsscale::compute() {
   unsigned *arr;
+  std::float64_t scale_factor =
+      this->param_or<double>(tf::ops::parameter::scale, 1.0);
 
   arr = new unsigned[inputs[0]->getNoOfDimensions()];
 
   recursive_iterator(inputs[0]->getNoOfDimensions() - 1, arr,
-                     "matrix_scaler_multiplication", NULL, scale_factor, NULL);
+                     "matrix_scaler_multiplication", NULL, &scale_factor, NULL);
   delete[] arr;
 }
 
@@ -124,11 +130,15 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   }
 
   // graph setup for d/dx[i] * z'
-  Ops *ops_scale = new Opsscale();
+  tf::ops::config scale_cfg;
+  scale_cfg.set(std::string(tf::ops::parameter::scale),
+                this->param_or<double>(tf::ops::parameter::scale, 1.0));
+  Opsscale *ops_scale = new Opsscale();
+  ops_scale->setConfig(scale_cfg);
+  ops_scale->configure(ops_scale->getConfig());
 
   // input initialization
   ops_scale->initializeinputs(&this->incoming_gradient);
-  ops_scale->initializeScale(this->scale_factor[0]);
   gradient_graph->addGradientNode(ops_scale);
   gradient_graph->addGradientNode(this->incoming_gradient);
   gradient_graph->addGradientEdge(this->incoming_gradient, ops_scale);

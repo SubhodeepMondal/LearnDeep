@@ -4,10 +4,15 @@
 
 // Library Headers
 #include "opskernel.h"
+#include <api/ops_api.h>
 #include "kernelmanager.h"
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
-#include <core/framework/MathLibrary.h>
+
+REGISTER_OPS(tf::ops::type::sigmoid,
+             [](const tf::ops::config &) -> tf::ops::behavior * {
+               return new Opssigmoid{};
+             });
 
 void Opssigmoid::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                     std::string function_name, unsigned *ui_arr,
