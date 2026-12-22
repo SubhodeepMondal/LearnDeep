@@ -79,6 +79,7 @@ TEST(DTypeTest, RuntimeStorageFactoryCreatesFloat64AndRejectsUnsupported) {
   EXPECT_EQ(t->getDataType(), DataType::tf_float64);
   EXPECT_EQ(t->getNoOfElem(), 4u);
   EXPECT_EQ(t->dtypeDescriptor().name, "tf_float64");
+  EXPECT_NE(dynamic_cast<Tensor<std::float64_t> *>(t.get()), nullptr);
 
   auto i32 = make_tensor_storage(DataType::tf_int32, 2, dims);
   EXPECT_EQ(i32, nullptr);
