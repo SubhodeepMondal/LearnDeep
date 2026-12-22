@@ -81,7 +81,8 @@ TEST(KernelDispatchTest, ResolvesOptimizedAndGenericImplementations) {
   auto i32 = make_2d(DataType::tf_int32, 2, 2);
   auto i64 = make_2d(DataType::tf_int64, 2, 2);
 
-  for (auto op : {tf::ops::type::add, tf::ops::type::sub, tf::ops::type::mul}) {
+  for (auto op : {tf::ops::type::add, tf::ops::type::sub, tf::ops::type::mul,
+                  tf::ops::type::div}) {
     auto k64 = tf::dispatch::resolve_binary_key(op, f64.get(), f64.get(),
                                                 f64.get(), device::cpu);
     EXPECT_EQ(k64.operation, op);
@@ -148,7 +149,7 @@ TEST(KernelDispatchTest, RunAddDispatchesGenericTemplatedKernel) {
   }
 }
 
-TEST(KernelDispatchTest, SubAndMulDispatchGenericAndOptimizedKernels) {
+TEST(KernelDispatchTest, SubMulAndDivDispatchGenericAndOptimizedKernels) {
   unsigned dims[2] = {2, 3};
   {
     auto a = make_2d(DataType::tf_int32, 2, 3);
@@ -174,6 +175,12 @@ TEST(KernelDispatchTest, SubAndMulDispatchGenericAndOptimizedKernels) {
     EXPECT_EQ(kmul.implementation, "generic");
     for (unsigned i = 0; i < 6; ++i)
       EXPECT_EQ(po->getData()[i], av[i] * bv[i]);
+
+    auto kdiv = run_div(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(kdiv.operation, "div");
+    EXPECT_EQ(kdiv.implementation, "generic");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_EQ(po->getData()[i], av[i] / bv[i]);
   }
   {
     auto a = make_2d(DataType::tf_float64, 2, 3);
@@ -197,6 +204,11 @@ TEST(KernelDispatchTest, SubAndMulDispatchGenericAndOptimizedKernels) {
     EXPECT_EQ(kmul.implementation, "optimized_f64");
     for (unsigned i = 0; i < 6; ++i)
       EXPECT_DOUBLE_EQ(po->getData()[i], av[i] * bv[i]);
+
+    auto kdiv = run_div(a.get(), b.get(), out.get(), ctx);
+    EXPECT_EQ(kdiv.implementation, "optimized_f64");
+    for (unsigned i = 0; i < 6; ++i)
+      EXPECT_DOUBLE_EQ(po->getData()[i], av[i] / bv[i]);
   }
 }
 
@@ -316,8 +328,9 @@ TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
   for (unsigned i = 0; i < 4; ++i)
     EXPECT_EQ(out.getData()[i].value, av[i].value + bv[i].value);
 
-  // Registration is per-operation: mul is still unsupported for this dtype.
+  // Registration is per-operation: mul/div are still unsupported for this dtype.
   EXPECT_THROW(run_mul(&a, &b, &out, ctx), std::runtime_error);
+  EXPECT_THROW(run_div(&a, &b, &out, ctx), std::runtime_error);
 
   // Two distinct custom dtypes share the enum sentinel but must not match.
   Tensor<OtherScalar> other(2, dims, DataType::tf_custom);

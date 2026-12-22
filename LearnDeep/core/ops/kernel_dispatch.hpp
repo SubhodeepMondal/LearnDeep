@@ -69,6 +69,11 @@ struct mul_op {
   template <typename T> static T apply(T a, T b) { return a * b; }
 };
 
+struct div_op {
+  static constexpr std::string_view name = tf::ops::type::div;
+  template <typename T> static T apply(T a, T b) { return a / b; }
+};
+
 // Generic templated elementwise binary kernel (CPU, same-shape inputs).
 // Fallback for supported built-ins without an optimized specialization.
 template <typename Op, typename T> struct binary_kernel {
@@ -104,9 +109,15 @@ template <> struct binary_kernel<mul_op, std::float64_t> {
   static void run(std::float64_t **ptr, const binary_context &ctx);
 };
 
+template <> struct binary_kernel<div_op, std::float64_t> {
+  static constexpr std::string_view implementation = "optimized_f64";
+  static void run(std::float64_t **ptr, const binary_context &ctx);
+};
+
 template <typename T> using add_kernel = binary_kernel<add_op, T>;
 template <typename T> using sub_kernel = binary_kernel<sub_op, T>;
 template <typename T> using mul_kernel = binary_kernel<mul_op, T>;
+template <typename T> using div_kernel = binary_kernel<div_op, T>;
 
 } // namespace kernels
 
@@ -189,6 +200,12 @@ inline kernel_key run_sub(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
 inline kernel_key run_mul(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
                           const binary_context &ctx,
                           std::string_view operation = tf::ops::type::mul) {
+  return run_binary(operation, lhs, rhs, out, ctx);
+}
+
+inline kernel_key run_div(TensorBase *lhs, TensorBase *rhs, TensorBase *out,
+                          const binary_context &ctx,
+                          std::string_view operation = tf::ops::type::div) {
   return run_binary(operation, lhs, rhs, out, ctx);
 }
 

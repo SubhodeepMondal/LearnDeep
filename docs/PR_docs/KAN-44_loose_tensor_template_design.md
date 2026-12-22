@@ -407,13 +407,13 @@ end-to-end.
 -   [x] Generalized `kernel_dispatch.hpp/.cpp` into operation-tagged
     templated `kernels::binary_kernel<Op, T>` with `add_op`, `sub_op`,
     `mul_op`; `add_kernel<T>` etc. remain as compatibility aliases.
--   [x] `Opsadd`, `Opssub`, and `Opsmul` now dispatch through
-    `run_add`/`run_sub`/`run_mul` after validating all operand dtype
-    descriptors and the resolved device.
+-   [x] `Opsadd`, `Opssub`, `Opsmul`, and `Opsdiv` now dispatch through
+    `run_add`/`run_sub`/`run_mul`/`run_div` after validating all operand
+    dtype descriptors and the resolved device.
 -   [x] Existing float64 optimized CPU/AVX2/CUDA backends and broadcast
     behavior are preserved by explicit `binary_kernel<Op, std::float64_t>`
     specializations; other supported built-ins use the generic template.
--   [x] Added unit tests for sub/mul generic and optimized dispatch.
+-   [x] Added unit tests for sub/mul/div generic and optimized dispatch.
 
 ### Goal
 
@@ -424,7 +424,7 @@ risky all-at-once rewrite.
 
 1.  [x] A simple elementwise operation such as add.
 2.  [x] Subtract and multiply.
-3.  [ ] Broadcasting operations.
+3.  [x] Broadcasting operations (add/sub/mul/div elementwise broadcast).
 4.  [ ] Reduction operations.
 5.  [ ] Activation functions.
 6.  [ ] Matrix multiplication.

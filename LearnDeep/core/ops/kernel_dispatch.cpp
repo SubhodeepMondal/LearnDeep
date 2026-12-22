@@ -232,9 +232,63 @@ void kernels::binary_kernel<kernels::mul_op, std::float64_t>::run(
   }
 }
 
+void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
+    std::float64_t **ptr, const binary_context &ctx) {
+  if (ctx.dev == device::cuda) {
+#ifdef ENABLE_CUDA
+    double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
+                        reinterpret_cast<double *>(ptr[1]),
+                        reinterpret_cast<double *>(ptr[2])};
+    gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                               ctx.dimB, ctx.isBroadCast);
+#else
+    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
+#endif
+    return;
+  }
+
+  const KernelType kernel = get_global_kernel();
+  switch (kernel) {
+  case KernelType::GPU:
+    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+  case KernelType::AVX2:
+    if (__builtin_cpu_supports("avx2")) {
+      avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                  ctx.dimB, ctx.isBroadCast);
+    } else {
+      throw std::runtime_error("AVX2 not supported on this CPU");
+    }
+    break;
+  case KernelType::CPU_SCALAR:
+    cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                         ctx.isBroadCast);
+    break;
+  case KernelType::AUTO:
+  default:
+#ifdef ENABLE_CUDA
+    {
+      double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
+                          reinterpret_cast<double *>(ptr[1]),
+                          reinterpret_cast<double *>(ptr[2])};
+      gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                 ctx.dimB, ctx.isBroadCast);
+    }
+#else
+    if (__builtin_cpu_supports("avx2")) {
+      avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                  ctx.dimB, ctx.isBroadCast);
+    } else {
+      cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                           ctx.isBroadCast);
+    }
+#endif
+    break;
+  }
+}
+
 bool supports_binary_op(std::string_view operation) {
   return operation == tf::ops::type::add || operation == tf::ops::type::sub ||
-         operation == tf::ops::type::mul;
+         operation == tf::ops::type::mul || operation == tf::ops::type::div;
 }
 
 kernel_key resolve_binary_key(std::string_view operation,
@@ -343,7 +397,9 @@ kernel_key run_binary(std::string_view operation, TensorBase *lhs,
     return run_binary_typed(kernels::add_op{}, key, lhs, rhs, out, ctx);
   if (operation == tf::ops::type::sub)
     return run_binary_typed(kernels::sub_op{}, key, lhs, rhs, out, ctx);
-  return run_binary_typed(kernels::mul_op{}, key, lhs, rhs, out, ctx);
+  if (operation == tf::ops::type::mul)
+    return run_binary_typed(kernels::mul_op{}, key, lhs, rhs, out, ctx);
+  return run_binary_typed(kernels::div_op{}, key, lhs, rhs, out, ctx);
 }
 
 } // namespace tf::dispatch
