@@ -186,8 +186,8 @@ registration or changing tensor storage.
     lookup boundary).
 -   [x] String lookup is boundary-only; runtime compact identity is the
     existing `DataType` enum.
--   [ ] Additional semantic flags (floating/integral/signed/arithmetic)
-    deferred until semantics are needed by dispatch/promotion rules.
+-   [x] Added semantic flags (floating/integral/signed/arithmetic) to the
+    runtime descriptor.
 
 ### Tests
 
@@ -302,9 +302,9 @@ underneath.
 -   [x] Introduce or refactor the public `tf::tensor` interface to be
     non-templated (already non-templated; removed remaining typed ctor/setter).
 -   [x] Store or reference tensor metadata and type-erased storage.
--   [ ] Expose `dtype()`, shape, strides, device, and safe typed data
-    access (dtype, shape, and checked typed data done; strides/device remain
-    host-resident implicit).
+-   [x] Expose `dtype()`, shape, strides, device, and safe typed data
+    access. Strides are runtime metadata and storage currently reports its
+    host/CUDA device identity.
 -   [x] Add construction/factory functions that create the appropriate
     `TypedStorage<T>` for curated built-ins.
 -   [x] Define output allocation rules independently of individual
@@ -410,6 +410,8 @@ end-to-end.
 -   [x] `Opsadd`, `Opssub`, `Opsmul`, and `Opsdiv` now dispatch through
     `run_add`/`run_sub`/`run_mul`/`run_div` after validating all operand
     dtype descriptors and the resolved device.
+-   [x] `Opsrelu` and `Opsgreaterthanzero` dispatch through runtime unary
+    kernels, with float64 optimized kernels and generic built-in fallbacks.
 -   [x] Existing float64 optimized CPU/AVX2/CUDA backends and broadcast
     behavior are preserved by explicit `binary_kernel<Op, std::float64_t>`
     specializations; other supported built-ins use the generic template.
@@ -474,6 +476,7 @@ with equivalent numerical and gradient behavior.
 -   [x] `resolve_binary_key`/`run_binary` compare custom dtype identity by
     descriptor name (not just the `tf_custom` enum sentinel) and dispatch
     registered custom kernels; unregistered operations fail explicitly.
+-   [x] Added matching custom unary kernel registration and dispatch.
 
 ### Goal
 
@@ -574,7 +577,7 @@ the supported operation set.
 
 -   [ ] Measure dispatch overhead before optimizing it.
 -   [ ] Cache resolved kernel selections if lookup overhead is material.
--   [ ] Make registry initialization and access thread-safe.
+-   [x] Make custom dtype and custom kernel registry access thread-safe.
 -   [ ] Define duplicate-registration and registration-order behavior.
 -   [ ] Audit storage lifetime, alignment, aliasing, and device
     ownership.
