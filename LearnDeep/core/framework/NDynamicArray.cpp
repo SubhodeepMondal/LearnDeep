@@ -15,6 +15,7 @@ template <typename T> Tensor<T>::Tensor() {
   isDiminitialized = false;
   isinitialized = false;
   is_grad_required = false;
+  tensor_type = tf::dtype::data_type_of<T>();
 }
 
 template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
@@ -22,6 +23,8 @@ template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
     destroy();
   isinitialized = true;
   isDiminitialized = true;
+  this->tensor_type = other.tensor_type;
+  this->is_grad_required = other.is_grad_required;
   this->nDim = other.getNoOfDimensions();
 
   dimension = new unsigned[nDim];
@@ -87,6 +90,8 @@ Tensor<T> &Tensor<T>::operator=(const Tensor<T> &other) {
     destroy();
   isinitialized = true;
   isDiminitialized = true;
+  this->tensor_type = other.tensor_type;
+  this->is_grad_required = other.is_grad_required;
 
   this->nDim = other.nDim;
   dimension = new unsigned[nDim];
@@ -110,10 +115,15 @@ template <typename T> Tensor<T>::Tensor(Tensor<T> &&other) noexcept {
   dim_iterator = other.dim_iterator;
   isDiminitialized = other.isDiminitialized;
   isinitialized = other.isinitialized;
+  tensor_type = other.tensor_type;
+  is_grad_required = other.is_grad_required;
   data = other.data;
   other.dimension = nullptr;
   other.arr_dim = nullptr;
   other.data = nullptr;
+  other.isinitialized = false;
+  other.isDiminitialized = false;
+  other.tensor_type = tf::dtype::data_type_of<T>();
 }
 
 template <typename T>
@@ -128,10 +138,15 @@ Tensor<T> &Tensor<T>::operator=(Tensor<T> &&other) noexcept {
     dim_iterator = other.dim_iterator;
     isDiminitialized = other.isDiminitialized;
     isinitialized = other.isinitialized;
+    tensor_type = other.tensor_type;
+    is_grad_required = other.is_grad_required;
     data = other.data;
     other.dimension = nullptr;
     other.arr_dim = nullptr;
     other.data = nullptr;
+    other.isinitialized = false;
+    other.isDiminitialized = false;
+    other.tensor_type = tf::dtype::data_type_of<T>();
   }
   return *this;
 }
@@ -415,25 +430,26 @@ void Tensor<T>::reshape(unsigned n, const unsigned *arr) {
   }
 }
 
-// template class other<std::bfloat16_t>;
-// template class other<std::float16_t>;
-// template class Tensor<std::float32_t>;
+// Curated explicit instantiations for runtime storage factory dtypes.
+// Other DataType entries remain available as dtype descriptors/traits, but
+// have no typed storage instantiation until kernels/ops support them.
+template class Tensor<std::float32_t>;
 template class Tensor<std::float64_t>;
+template class Tensor<std::int32_t>;
+template class Tensor<std::int64_t>;
 
 std::unique_ptr<TensorBase> make_tensor_storage(DataType dt_type, unsigned nDim,
                                                 const unsigned *dims) {
   switch (dt_type) {
+  case DataType::tf_float32:
+    return std::make_unique<Tensor<std::float32_t>>(nDim, dims, dt_type);
   case DataType::tf_float64:
     return std::make_unique<Tensor<std::float64_t>>(nDim, dims, dt_type);
+  case DataType::tf_int32:
+    return std::make_unique<Tensor<std::int32_t>>(nDim, dims, dt_type);
+  case DataType::tf_int64:
+    return std::make_unique<Tensor<std::int64_t>>(nDim, dims, dt_type);
   default:
     return nullptr;
   }
 }
-// template class Tensor<int8_t>;
-// template class Tensor<int16_t>;
-// template class Tensor<int32_t>;
-// template class Tensor<int64_t>;
-// template class Tensor<uint8_t>;
-// template class Tensor<uint16_t>;
-// template class Tensor<uint32_t>;
-// template class Tensor<uint64_t>;

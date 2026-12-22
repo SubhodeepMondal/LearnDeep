@@ -223,33 +223,37 @@ built-in dtype.
     unsupported dtypes return `nullptr`).
 -   [x] `tf::tensor` allocation path now uses runtime storage factory.
 -   [x] Added `tf::tensor::base_ptr()` for runtime-base introspection (no ownership transfer).
+-   [x] Expand typed-storage factory for a curated fixed set of built-ins:
+    `tf_float32`, `tf_float64`, `tf_int32`, `tf_int64` (fixed explicit
+    instantiations in `NDynamicArray.cpp`; `initRandData` uses `if constexpr`
+    for non-floating-point types). Other enum dtypes remain descriptor-only
+    until storage/kernels support them.
+-   [x] Fixed copy/move/default-construction bugs where `Tensor<T>` did not
+    initialize or propagate `tensor_type`/`is_grad_required`, so runtime
+    dtype identity survives copy and move.
+-   [x] Added copy/move/checked-access tests for non-float64 storage.
 -   [ ] Define full storage ownership contract (unique/shared/control block)
     for non-float64/runtime-allocated typed storage.
--   [ ] Expand typed-storage factory for supported built-ins (beyond float64)
-    once template instantiation/dispatch strategy is selected.
-    (Attempted explicit instantiation for all enum dtypes; blocked for now by
-    `initRandData`/type semantics and broader typed-kernel gaps. Reverted to
-    float64-only instantiation to keep build green.)
 -   [ ] Define CPU versus CUDA storage behavior explicitly (current CUDA
-    path remains host-buffer + copy).
--   [ ] Add copy/move/alias/view/resize contract tests for new storage path.
+    path remains host-buffer + copy; storage is host-resident for all dtypes).
+-   [ ] Add alias/view/resize contract tests for new storage path.
 
 ### Notes
 
 -   This phase was intentionally started as a no-behavior-change seam:
     existing float64 tensor/ops/graph behavior unchanged.
--   `NDynamicArray.cpp` still explicitly instantiates float64 only;
-    next step is to choose header-defined templates vs fixed explicit
-    instantiations for supported built-ins.
+-   Fixed explicit instantiations avoid weakening type safety or forcing a
+    header-only template refactor; adding a built-in storage dtype is a
+    two-line change (instantiation + factory case) once its kernels exist.
 
 ### Tests
 
 -   [x] Runtime descriptor exposure via `TensorBase` (float64).
--   [ ] Allocate and destroy each built-in dtype correctly.
--   [ ] Move and copy tensors according to the chosen ownership
-    contract.
+-   [x] Allocate and destroy supported built-in dtypes correctly.
+-   [x] Move and copy tensors according to the chosen ownership contract,
+      preserving runtime dtype identity.
 -   [ ] Verify aliasing and view behavior.
--   [ ] Reject mismatched `data<T>()` access.
+-   [x] Reject mismatched `data<T>()` / `dataAs<T>()` access.
 -   [ ] Verify allocation and access on each supported device.
 
 ### Exit criteria
@@ -274,8 +278,9 @@ built-in dtypes.
     graph/ownership identity migration.*
 -   [ ] Add construction/factory functions for runtime dtype-selected
     typed storage beyond float64.
--   [ ] Define output allocation rules by dtype descriptor (remove
-    float64-only allocation assumptions in ops API).
+-   [x] Define output allocation rules by dtype descriptor in the ops API
+    (`allocate_output_tensor` rejects unknown/unsupported dtypes explicitly;
+    built-in kernel support remains float64-only until Phase 5).
 
 ### Goal
 
