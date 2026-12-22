@@ -222,6 +222,7 @@ built-in dtype.
     `make_tensor_storage(DataType, nDim, dims)` (float64 supported;
     unsupported dtypes return `nullptr`).
 -   [x] `tf::tensor` allocation path now uses runtime storage factory.
+-   [x] Added `tf::tensor::base_ptr()` for runtime-base introspection (no ownership transfer).
 -   [ ] Define full storage ownership contract (unique/shared/control block)
     for non-float64/runtime-allocated typed storage.
 -   [ ] Expand typed-storage factory for supported built-ins (beyond float64)

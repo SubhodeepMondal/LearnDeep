@@ -127,6 +127,7 @@ public:
   void gradient_required(bool is_grad_required);
 
   Tensor<std::float64_t> *getPtr() const;
+  TensorBase *base_ptr() const { return static_cast<TensorBase *>(ptr); }
 
   const void setPtr(Tensor<std::float64_t> *ptr);
 

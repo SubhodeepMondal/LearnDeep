@@ -50,6 +50,8 @@ TEST_F(MathTest, TensorDTypeInspectionAndCheckedAccess) {
   ASSERT_NE(A.data<std::float64_t>(), nullptr);
   EXPECT_EQ(A.data<std::int32_t>(), nullptr);
   EXPECT_DOUBLE_EQ(A.data<std::float64_t>()[3], 4.0);
+  ASSERT_NE(A.base_ptr(), nullptr);
+  EXPECT_EQ(A.base_ptr()->dtypeDescriptor().name, "tf_float64");
 
   const tf::tensor &c = A;
   ASSERT_NE(c.data<std::float64_t>(), nullptr);
