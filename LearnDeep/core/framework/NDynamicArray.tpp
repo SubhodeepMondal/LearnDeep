@@ -10,6 +10,7 @@
 #include <cstring>
 #include <iostream>
 #include <random>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -25,6 +26,12 @@ template <typename T> Tensor<T>::Tensor() {
   isDiminitialized = false;
   isinitialized = false;
   is_grad_required = false;
+  if constexpr (tf::dtype::SupportedDType<T>) {
+    if (tf::dtype::dtype_traits<T>::data_type == DataType::tf_custom &&
+        !tf::dtype::is_registered_custom_dtype<T>())
+      throw std::runtime_error(
+          "Tensor<T> custom dtype is not registered for this C++ type");
+  }
   tensor_type = tf::dtype::data_type_of<T>();
 }
 
@@ -55,6 +62,17 @@ template <typename T> Tensor<T>::Tensor(const Tensor<T> &other) {
 
 template <typename T>
 Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type) {
+  if constexpr (tf::dtype::SupportedDType<T>) {
+    const DataType expected = tf::dtype::data_type_of<T>();
+    if (d_type != expected)
+      throw std::invalid_argument(
+          "Tensor<T> dtype mismatch: runtime dtype does not match C++ storage type");
+    if (expected == DataType::tf_custom) {
+      if (!tf::dtype::is_registered_custom_dtype<T>())
+        throw std::runtime_error(
+            "Tensor<T> custom dtype is not registered for this C++ type");
+    }
+  }
 
   this->nDim = n;
   this->nElem = 1;
@@ -78,6 +96,17 @@ Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type) {
 template <typename T>
 Tensor<T>::Tensor(unsigned n, const unsigned *arr, DataType d_type,
                     bool is_grad_required) {
+  if constexpr (tf::dtype::SupportedDType<T>) {
+    const DataType expected = tf::dtype::data_type_of<T>();
+    if (d_type != expected)
+      throw std::invalid_argument(
+          "Tensor<T> dtype mismatch: runtime dtype does not match C++ storage type");
+    if (expected == DataType::tf_custom) {
+      if (!tf::dtype::is_registered_custom_dtype<T>())
+        throw std::runtime_error(
+            "Tensor<T> custom dtype is not registered for this C++ type");
+    }
+  }
 
   this->nDim = n;
   this->nElem = 1;

@@ -14,6 +14,26 @@
 #include <utility>
 
 namespace tf::dispatch {
+
+device selected_device() {
+  const KernelType kernel = get_global_kernel();
+  switch (kernel) {
+  case KernelType::GPU:
+    return device::cuda;
+  case KernelType::AUTO:
+#ifdef ENABLE_CUDA
+    return device::cuda;
+#else
+    return device::cpu;
+#endif
+  case KernelType::AVX2:
+  case KernelType::AVX512:
+  case KernelType::CPU_SCALAR:
+  default:
+    return device::cpu;
+  }
+}
+
 namespace {
 
 struct op_dtype_key {
@@ -56,22 +76,22 @@ std::mutex &custom_unary_kernels_mutex() {
   return mutex;
 }
 
-const custom_binary_kernel_fn *
+custom_binary_kernel_fn
 find_custom_binary_kernel(std::string_view operation,
                           std::string_view dtype_name) {
   std::lock_guard lock(custom_binary_kernels_mutex());
   auto &registry = custom_binary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
-  return it == registry.end() ? nullptr : &it->second;
+  return it == registry.end() ? nullptr : it->second;
 }
 
-const custom_unary_kernel_fn *
+custom_unary_kernel_fn
 find_custom_unary_kernel(std::string_view operation,
                          std::string_view dtype_name) {
   std::lock_guard lock(custom_unary_kernels_mutex());
   auto &registry = custom_unary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
-  return it == registry.end() ? nullptr : &it->second;
+  return it == registry.end() ? nullptr : it->second;
 }
 
 void append_custom_dtype_names(std::string_view operation,
@@ -398,23 +418,22 @@ void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
 void kernels::unary_kernel<kernels::greater_than_zero_op,
                            std::float64_t>::run(std::float64_t **ptr,
                                                 const unary_context &ctx) {
-  if (ctx.dev == device::cuda)
-    throw std::runtime_error(
-        "greater_than_zero: CUDA kernel is not implemented");
+  // No CUDA kernel for greater_than_zero yet; when CUDA is the selected
+  // backend, execute the CPU implementation rather than failing dispatch.
+  (void)ctx.dev;
 
   const KernelType kernel = get_global_kernel();
   switch (kernel) {
   case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+  case KernelType::CPU_SCALAR:
+    cpu::__mgreaterthanzero(ptr, ctx.dims, ctx.nDim);
+    break;
   case KernelType::AVX2:
     if (!__builtin_cpu_supports("avx2"))
       throw std::runtime_error("AVX2 not supported on this CPU");
     avx2::avx2_greater_than_zero_f64(ptr,
                                       const_cast<unsigned *>(ctx.dims),
                                       ctx.nDim);
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mgreaterthanzero(ptr, ctx.dims, ctx.nDim);
     break;
   case KernelType::AUTO:
   default:
@@ -703,13 +722,13 @@ kernel_key run_unary(std::string_view operation, TensorBase *input,
                      TensorBase *out, const unary_context &ctx) {
   const kernel_key key = resolve_unary_key(operation, input, out, ctx.dev);
   if (key.input_dtypes[0] == DataType::tf_custom) {
-    const auto *fn =
+    const auto fn =
         find_custom_unary_kernel(operation, input->dtypeDescriptor().name);
     if (!fn)
       throw std::runtime_error(std::string(operation) +
                                ": no kernel registered for custom dtype '" +
                                std::string(input->dtypeDescriptor().name) + "'");
-    (*fn)(input, out, ctx);
+    fn(input, out, ctx);
     return key;
   }
   if (operation == tf::ops::type::relu)
@@ -722,15 +741,15 @@ kernel_key run_binary(std::string_view operation, TensorBase *lhs,
                       const binary_context &ctx) {
   const kernel_key key = resolve_binary_key(operation, lhs, rhs, out, ctx.dev);
   if (key.input_dtypes[0] == DataType::tf_custom) {
-    const auto *fn = find_custom_binary_kernel(operation,
-                                               lhs->dtypeDescriptor().name);
+    const auto fn =
+        find_custom_binary_kernel(operation, lhs->dtypeDescriptor().name);
     if (!fn)
       throw std::runtime_error(std::string(operation) +
                                ": no kernel registered for custom dtype '" +
                                std::string(lhs->dtypeDescriptor().name) + "'");
     if (!lhs->rawData() || !rhs->rawData() || !out->rawData())
       throw std::runtime_error(std::string(operation) + ": null storage data");
-    (*fn)(lhs, rhs, out, ctx);
+    fn(lhs, rhs, out, ctx);
     return key;
   }
   if (operation == tf::ops::type::add)

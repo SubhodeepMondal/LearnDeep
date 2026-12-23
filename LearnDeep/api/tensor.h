@@ -54,7 +54,7 @@ class tensor {
 
 public:
   bool activateGraphSession{false};
-  DataType dt_type;
+  DataType dt_type{DataType::tf_float64};
 
   // --- Default constructor
   tensor();

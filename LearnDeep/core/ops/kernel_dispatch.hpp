@@ -28,6 +28,11 @@ inline std::string_view to_string(device dev) {
   return "unknown";
 }
 
+// Resolves the authoritative execution device from the global kernel setting.
+// This is the single backend-selection point: op call sites pass this device and
+// kernel specializations must not make conflicting global-vs-context decisions.
+device selected_device();
+
 struct kernel_key {
   std::string_view operation;
   std::vector<DataType> input_dtypes; // n-ary: 1 for unary, 2 for binary

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <ostream>
+#include <stdexcept>
 #include <type_traits>
 
 namespace {
@@ -19,7 +20,22 @@ std::ostream &operator<<(std::ostream &os, const MyScalar &s) {
   return os << s.value;
 }
 
+struct UnregisteredScalar {
+  double value{0.0};
+};
+
+std::ostream &operator<<(std::ostream &os, const UnregisteredScalar &s) {
+  return os << s.value;
+}
+
 } // namespace
+
+// Declared as a custom dtype, but intentionally never passed to REGISTER_DTYPE.
+template <> struct tf::dtype::dtype_traits<UnregisteredScalar> {
+  using type = UnregisteredScalar;
+  static constexpr std::string_view name = "unregistered_scalar";
+  static constexpr DataType data_type = DataType::tf_custom;
+};
 
 REGISTER_DTYPE(MyScalar, "my_scalar");
 
@@ -209,6 +225,28 @@ TEST(DTypeTest, CustomTypedStorageLifecycleAndCheckedAccess) {
   EXPECT_EQ(base->dtypeDescriptor().name, "my_scalar");
   moved.initRandData(-1.0, 1.0); // safe default fill for custom scalars
   EXPECT_DOUBLE_EQ(moved.getData()[0].value, 0.0);
+}
+
+TEST(DTypeTest, StorageRejectsMismatchedRuntimeDTypeAndUnregisteredCustomType) {
+  unsigned dims[2] = {2, 2};
+  EXPECT_THROW((Tensor<std::float64_t>(2, dims, DataType::tf_float32)),
+               std::invalid_argument);
+  EXPECT_THROW((Tensor<std::float64_t>(2, dims, DataType::tf_int64)),
+               std::invalid_argument);
+  EXPECT_THROW((Tensor<std::float64_t>(2, dims, DataType::tf_custom)),
+               std::invalid_argument);
+  EXPECT_THROW((Tensor<std::float32_t>(2, dims, DataType::tf_float64, true)),
+               std::invalid_argument);
+
+  // tf_custom is a sentinel; exact C++ type identity must also be registered.
+  EXPECT_TRUE(tf::dtype::is_registered_custom_dtype<MyScalar>());
+  EXPECT_FALSE(tf::dtype::is_registered_custom_dtype<UnregisteredScalar>());
+  EXPECT_THROW((Tensor<UnregisteredScalar>(2, dims, DataType::tf_custom)),
+               std::runtime_error);
+
+  Tensor<MyScalar> registered(2, dims, DataType::tf_custom);
+  EXPECT_EQ(registered.dtypeDescriptor().name, "my_scalar");
+  EXPECT_EQ(registered.getDataType(), DataType::tf_custom);
 }
 
 static_assert(tf::dtype::SupportedDType<std::float64_t>);

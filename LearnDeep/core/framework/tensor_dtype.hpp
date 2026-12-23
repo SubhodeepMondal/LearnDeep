@@ -245,6 +245,23 @@ template <typename T> inline const void *type_token() {
 
 } // namespace detail
 
+// Returns true if a custom C++ scalar is registered under its declared name.
+// Exact C++ type identity is checked via the per-type token, not just the
+// shared tf_custom enum sentinel. Built-in dtypes are always valid.
+template <SupportedDType T> inline bool is_registered_custom_dtype() {
+  if constexpr (dtype_traits<T>::data_type != DataType::tf_custom) {
+    return true;
+  } else {
+    const void *token = detail::type_token<T>();
+    std::lock_guard lock(detail::custom_dtype_registry_mutex());
+    const auto &registry = detail::custom_dtype_registry();
+    for (const auto &[name, entry] : registry)
+      if (entry.type_token == token)
+        return name == dtype_traits<T>::name;
+    return false;
+  }
+}
+
 // Registers a user-defined scalar type under a stable string identifier.
 // Idempotent for the same (type, name) pair across translation units;
 // throws std::runtime_error on empty/built-in names or conflicting mappings.

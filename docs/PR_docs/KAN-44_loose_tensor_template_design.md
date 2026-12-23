@@ -216,6 +216,11 @@ built-in dtype.
     so existing graph/ownership pointer-keyed maps remain valid.
 -   [x] Added checked typed access `data<T>()` on public `tf::tensor`
     (nullptr on null/dtype mismatch).
+-   [ ] Enforce the invariant that the concrete `Tensor<T>` storage type
+    agrees with its runtime `DataType`/descriptor; the constructor path
+    must not allow `Tensor<double>` to advertise `tf_float32`.
+-   [ ] For custom dtypes, validate exact registered C++ type identity,
+    not only the shared `tf_custom` enum sentinel.
 -   [x] Added dtype-descriptor validation in `tf::tensor` allocation path
     (unknown dtype rejected; unsupported dtypes rejected via factory).
 -   [x] Added minimal runtime storage factory
@@ -282,10 +287,11 @@ built-in dtypes.
     `tensor_of`, `print_data`, `reshape`, and `gradient_required` are
     dtype-agnostic; `tf_custom` is rejected until named storage factories
     exist.
--   [x] `getPtr()` / `getData()` remain as float64 compatibility adapters;
-    `getPtr()` deliberately never dereferences the pointer because existing
-    model backtracking compares stale alias pointer values to detect dropped
-    producers.
+-   [x] `getPtr()` / `getData()` remain temporary float64 compatibility
+    adapters, but now use an explicit runtime dtype guard (`dt_type ==
+    tf_float64`) so non-float64 storage returns `nullptr` instead of an
+    invalid `Tensor<double>*`. Stale-pointer comparison behavior is preserved
+    without dereferencing `ptr`; tests cover every non-float64 built-in dtype.
 -   [x] Fixed move construction/assignment so null pointers no longer insert
     bogus `tensor_nodes` entries and ownership transfer/cleanup is consistent.
 -   [x] Define output allocation rules by dtype descriptor in the ops API
@@ -557,6 +563,10 @@ explicitly registered supported operations.
     dtypes fail explicitly with operation and dtype context. Injected gradients
     must match graph dtype, and backward tensor access is checked before the
     float64 compatibility downcast.
+-   [ ] Do not treat graph dtype metadata tests as proof that non-float64 Ops
+    execution works end-to-end. Some tests currently bridge float32 tensors
+    through float64 Ops signatures using `reinterpret_cast`; replace these
+    with tests against a genuinely type-erased Ops contract.
 -   [x] Backward kernel device selection still follows the existing global kernel
     manager (CPU/AVX2/CUDA) for supported float64 gradients.
 -   [x] Verified repeated graph execution (forward + backward) does not depend
@@ -566,6 +576,11 @@ explicitly registered supported operations.
 -   [ ] Cache resolved dispatch decisions (deferred; no profiling yet).
 -   [ ] CPU/CUDA consistency tests for non-float64 dtypes (generic kernels are
         currently CPU-only; `AUTO` maps to CUDA when `ENABLE_CUDA` is set).
+-   [ ] Establish one authoritative backend-selection policy. Current unary
+    operation code can hardcode `device::cpu` while dispatch also consults the
+    global kernel manager; CUDA CI exposes disagreement (`GPU kernel requires
+    cuda device in dispatch key`). The context device and global backend must
+    not independently select conflicting devices.
 
 ### Goal
 
@@ -574,10 +589,13 @@ graph construction, and backward execution.
 
 ### Tasks
 
--   [ ] Ensure graph nodes retain the dtype information required for
+-   [x] Ensure graph nodes retain runtime dtype information required for
     execution.
--   [ ] Ensure operation metadata describes input and output dtype
-    constraints.
+-   [x] Add operation metadata describing forward and gradient dtype
+    capabilities.
+-   [ ] Complete the type-erased Ops contract (`TensorBase*` inputs, outputs,
+    and gradient references); current Ops interfaces still expose
+    `Tensor<std::float64_t>*` in important paths.
 -   [ ] Verify backward kernels are selected using the correct dtype and
     device.
 -   [ ] Define whether gradients are supported for each dtype; do not
@@ -614,24 +632,39 @@ the supported operation set.
     material for typical tensor sizes and remains deferred.
 -   [x] Diagnostics are built only on failure and report operation, input and
     output dtypes, device, implementation, and available implementations.
--   [x] Custom dtype and custom kernel registries are mutex-protected.
+-   [x] Validate diagnostic/device information against the resolved backend:
+    backend selection is centralized in `tf::dispatch::selected_device()` and
+    all binary/unary op call sites and specializations use it consistently.
+-   [x] Custom dtype and custom kernel registry lookups/updates use mutexes.
+-   [x] Fixed custom kernel registry lookup lifetime: `find_custom_*_kernel()`
+    now returns the function pointer by value while holding the mutex, and
+    callers invoke the copied callable after unlocking.
 -   [x] Defined duplicate-registration and registration-order behavior,
     audited storage lifetime/alignment/aliasing/device ownership, and audited
     ABI/shared-library constraints. See
     [`KAN-44_extension_contracts.md`](KAN-44_extension_contracts.md) for the
     complete contracts and measurements.
--   [x] Verified 175/175 non-benchmark unit tests pass (excluding the known
-    `SoftmaxLayer_CategoricalClassification_Test` and
-    `Quadratic_Func_Fit_Test` hang/timeout cases in this environment).
--   [ ] Run sanitizers and the full CPU/CUDA test suite (including the
-    currently excluded regression tests and CPU/CUDA consistency checks).
+-   [x] Earlier non-benchmark CPU test subset passed (175/175, with the
+    previously documented environment-specific exclusions).
+-   [x] Latest PR head `ff84f15` (2026-12-23): CPU scalar and AVX2 CI jobs
+    passed.
+-   [x] Fixed the `ff84f15` CUDA regression locally: unary op contexts now
+    select the global/CUDA backend via `tf::dispatch::selected_device()`,
+    `greater_than_zero` falls back to its CPU implementation when CUDA is
+    selected (no CUDA kernel exists), and the full local non-benchmark suite
+    passes with `ENABLE_CUDA=ON` (178/178).
+-   [ ] Rerun CUDA CI on the updated head (merge blocker until green) and run
+    sanitizers plus the full CPU/CUDA suite.
 
 ### Tasks
 
 -   [x] Measure dispatch overhead before optimizing it.
 -   [x] Cache resolved kernel selections if lookup overhead is material
     (measured ~0.23 us/call; intentionally deferred).
--   [x] Make custom dtype and custom kernel registry access thread-safe.
+-   [x] Make custom dtype and custom kernel registry access safe under
+    concurrent registration and execution. `find_custom_*_kernel()` now
+    returns callable values copied under the mutex, so rehash cannot
+    invalidate an in-flight lookup.
 -   [x] Define duplicate-registration and registration-order behavior.
 -   [x] Audit storage lifetime, alignment, aliasing, and device
     ownership.
@@ -646,6 +679,81 @@ the supported operation set.
 
 The new system is stable under repeated execution, concurrent use where
 supported, and the full regression suite.
+
+------------------------------------------------------------------------
+
+## Review checkpoint --- PR #37 follow-up (2026-12-23)
+
+This checkpoint records findings from review of the three commits added after
+base revision `7eb93e1`, through head `ff84f15`. It supplements the phase
+checklists above; it does not mark the remaining migration as complete.
+
+### Positive progress
+
+-   Generic typed dispatch now covers selected binary operations and unary
+    activations, while float64 retains optimized specializations.
+-   Forward and gradient dtype capabilities are represented separately.
+-   Graph node identity and several graph bookkeeping paths now retain
+    `TensorBase*` rather than requiring a float64 pointer.
+-   Dispatch diagnostics and overhead measurements were added. The measured
+    overhead did not justify resolved-key caching, so caching remains deferred.
+
+### Required fixes before merge
+
+1.  [x] **Checked float64 compatibility access:** `tf::tensor::getPtr()` now
+    guards on `dt_type == tf_float64` before returning a typed pointer, so
+    float32/integer/custom tensors return `nullptr`. Stale-pointer comparisons
+    never dereference `ptr`. Covered by
+    `MathTest.GetPtrIsCheckedAgainstRuntimeDType`.
+2.  [x] **Storage/runtime dtype invariant:** `Tensor<T>` constructors that
+    accept a `DataType` reject any mismatch with `data_type_of<T>()`. Custom
+    types additionally require exact registered C++ type identity via
+    `tf::dtype::is_registered_custom_dtype<T>()` (type token plus name), not
+    only the `tf_custom` sentinel. Covered by
+    `DTypeTest.StorageRejectsMismatchedRuntimeDTypeAndUnregisteredCustomType`.
+3.  [x] **Custom registry lifetime:** `find_custom_binary_kernel()` and
+    `find_custom_unary_kernel()` return function pointers by value under their
+    mutex; callers invoke the copied callable after unlocking.
+4.  [x] **Backend selection consistency:** `tf::dispatch::selected_device()`
+    is the single backend-resolution point; binary/unary op call sites and
+    kernel specializations no longer make conflicting global-vs-context
+    decisions. `greater_than_zero` explicitly falls back to CPU when CUDA is
+    selected, because it has no CUDA kernel.
+5.  [x] **CUDA regression (local):** the `ff84f15` CUDA failures are resolved
+    locally with `ENABLE_CUDA=ON` (178/178 local non-benchmark tests pass).
+    CUDA CI must still be rerun on the updated head before merge.
+
+### Migration work still outstanding
+
+-   The public `tf::tensor` wrapper is runtime-typed, but the public ops API
+    remains float64-only (`is_float64`, float64 output allocation and
+    float64 execution requests). Generic kernel support does not yet mean
+    public float32 support.
+-   Graph metadata is partly type-erased, but the Ops/behavior interface still
+    exposes `Tensor<std::float64_t>*` for inputs, outputs and gradients. The
+    Graph-to-Ops boundary must be migrated to `TensorBase*` before claiming
+    fully runtime-typed graph execution.
+-   Tests must not use `reinterpret_cast<Tensor<double>*>` to pass non-float64
+    storage through float64 Ops signatures. Replace these with type-erased
+    interface tests.
+-   Keep dtype capabilities explicit at each layer: storage support, kernel
+    support, operation support, public API support and gradient support are
+    distinct claims.
+
+### Recommended next sequence
+
+1.  [x] Fix `getPtr()` and enforce `Tensor<T>`/descriptor consistency.
+2.  [x] Fix custom registry callable lifetime under concurrent registration.
+3.  [x] Centralize backend resolution and restore CUDA CI locally (CI rerun
+    pending).
+4.  [ ] Migrate Ops/behavior inputs, outputs and gradient references to
+    `TensorBase*`.
+5.  [ ] Only then extend the public ops API beyond float64, with output
+    allocation and gradient support declared explicitly per operation and
+    dtype.
+
+**Merge gate:** do not merge while the CUDA regression remains unresolved or
+while typed access can reinterpret a non-float64 tensor as `Tensor<double>`.
 
 ------------------------------------------------------------------------
 

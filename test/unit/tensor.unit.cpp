@@ -136,3 +136,22 @@ TEST_F(MathTest, TensorBaseBoundarySupportsMultipleBuiltInDtypes) {
   ASSERT_NE(e.data<std::int64_t>(), nullptr);
   EXPECT_EQ(e.data<std::int64_t>()[2], -3);
 }
+
+TEST_F(MathTest, GetPtrIsCheckedAgainstRuntimeDType) {
+  tf::tensor empty;
+  EXPECT_EQ(empty.getPtr(), nullptr);
+
+  std::float64_t values[] = {1, 2, 3, 4};
+  for (DataType dt : {tf_float64, tf_float32, tf_int32, tf_int64}) {
+    tf::tensor t;
+    t.tf_create(dt, 2, 2);
+    t.tensor_of(values);
+    if (dt == tf_float64) {
+      ASSERT_NE(t.getPtr(), nullptr);
+      EXPECT_EQ(t.getPtr()->getDataType(), DataType::tf_float64);
+    } else {
+      EXPECT_EQ(t.getPtr(), nullptr)
+          << "non-float64 tensor must not expose a Tensor<double>*";
+    }
+  }
+}

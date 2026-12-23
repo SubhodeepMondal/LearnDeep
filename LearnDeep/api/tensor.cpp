@@ -78,7 +78,7 @@ std::size_t tf::released_tensor_count() noexcept {
 }
 
 // --- Default Constructor
-tf::tensor::tensor() : ptr(nullptr) {}
+tf::tensor::tensor() : ptr(nullptr), dt_type(DataType::tf_float64) {}
 
 tf::tensor::tensor(DataType dt_type, const TensorBase *ptr) {
   adopt_storage(this, const_cast<TensorBase *>(ptr));
@@ -172,29 +172,19 @@ void tf::tensor::assign_pointer(std::vector<unsigned> dimensions) {
 }
 
 void tf::tensor::assign_ptr(void *ptr) {
-
-  switch (this->dt_type) {
-  case tf_float32:
-    this->ptr = static_cast<Tensor<std::float32_t> *>(ptr);
-    break;
-  case tf_float64:
-    this->ptr = static_cast<Tensor<std::float64_t> *>(ptr);
-    break;
-  case tf_int32:
-    this->ptr = static_cast<Tensor<std::int32_t> *>(ptr);
-    break;
-  case tf_int64:
-    this->ptr = static_cast<Tensor<std::int64_t> *>(ptr);
-    break;
-  default:
-    this->ptr = nullptr;
-  }
+  // Legacy compatibility: callers must provide a TensorBase* matching dt_type.
+  this->ptr = static_cast<TensorBase *>(ptr);
 }
 
 Tensor<std::float64_t> *tf::tensor::getPtr() const {
   // Compatibility adapter for existing float64 graph/ops code. Must not
-  // dereference ptr: Model/backtracking compares stale alias pointer values
-  // to detect dropped producers.
+  // dereference ptr: Model/backtracking compares stale alias pointer values to
+  // detect dropped producers. Use wrapper dtype metadata as the guard so
+  // non-float64 tensors are not reinterpreted as Tensor<double>.
+  if (!this->ptr)
+    return nullptr;
+  if (this->dt_type != DataType::tf_float64)
+    return nullptr;
   return static_cast<Tensor<std::float64_t> *>(this->ptr);
 }
 

@@ -190,15 +190,10 @@ void Opsdiv::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
   (void)ptr;
-  const KernelType kernel = get_global_kernel();
-  tf::dispatch::device dev = tf::dispatch::device::cpu;
-#ifdef ENABLE_CUDA
-  if (kernel == KernelType::GPU || kernel == KernelType::AUTO)
-    dev = tf::dispatch::device::cuda;
-#else
-  if (kernel == KernelType::GPU)
-    dev = tf::dispatch::device::cuda;
-#endif
+  const tf::dispatch::device dev =
+      (inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
   tf::dispatch::run_div(inputs[0], inputs[1], output,
                         tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
                                                      isBroadCast, dev});

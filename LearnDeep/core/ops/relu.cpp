@@ -22,11 +22,15 @@ void Opsrelu::compute() {
   unsigned nElem = 1;
   for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
     nElem *= this->inputs[0]->getDimensions()[i];
+  const tf::dispatch::device dev =
+      (this->inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
   tf::dispatch::unary_context ctx{
       this->inputs[0]->getNoOfDimensions(),
       this->inputs[0]->getDimensions(),
       nElem,
-      tf::dispatch::device::cpu};
+      dev};
   tf::dispatch::run_relu(this->inputs[0], this->output, ctx);
 }
 

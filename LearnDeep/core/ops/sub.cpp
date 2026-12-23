@@ -231,10 +231,10 @@ Opssub::getIncomingGradientTensor(Tensor<std::float64_t> *tensor) {
 void Opssub::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  const KernelType kernel = get_global_kernel();
-  const tf::dispatch::device dev = kernel == KernelType::GPU
-                                       ? tf::dispatch::device::cuda
-                                       : tf::dispatch::device::cpu;
+  const tf::dispatch::device dev =
+      (inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
   tf::dispatch::run_sub(inputs[0], inputs[1], output,
                         tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
                                                      isBroadCast, dev});

@@ -1,6 +1,7 @@
 #include <api/ops_api.h>
 #include <core/framework/NDynamicArray.h>
 #include <core/ops/kernel_dispatch.hpp>
+#include <core/ops/kernelmanager.h>
 #include <core/ops/opskernel.h>
 #include <core/ops/ops_manager.hpp>
 
@@ -33,6 +34,9 @@ struct OtherScalar {
   int value{0};
   OtherScalar() = default;
   explicit OtherScalar(int v) : value(v) {}
+  OtherScalar operator+(const OtherScalar &rhs) const {
+    return OtherScalar{value + rhs.value};
+  }
   bool operator==(const OtherScalar &) const = default;
 };
 
@@ -269,13 +273,24 @@ TEST(KernelDispatchTest, RejectsInvalidDtypesDevicesAndBroadcast) {
   EXPECT_THROW(run_add(f32.get(), f32.get(), f64.get(), ctx),
                std::runtime_error);
 
-  Tensor<std::float64_t> unknown_dtype(2, dims,
-                                       static_cast<DataType>(999));
+  struct BadDTypeTensor : Tensor<std::float64_t> {
+    BadDTypeTensor(unsigned nDim, const unsigned *dims, DataType dt)
+        : Tensor<std::float64_t>(nDim, dims, DataType::tf_float64), fake(dt) {}
+    DataType fake;
+    DataType getDataType() const override { return fake; }
+    const tf::dtype::descriptor &dtypeDescriptor() const override {
+      static const tf::dtype::descriptor bad{"bad", 0, 0, DataType::tf_bool};
+      (void)fake;
+      return bad;
+    }
+  };
+
+  BadDTypeTensor unknown_dtype(2, dims, static_cast<DataType>(999));
   EXPECT_THROW(tf::dispatch::resolve_add_key(&unknown_dtype, f64.get(),
                                              f64.get(), device::cpu),
                std::runtime_error);
 
-  Tensor<std::float64_t> unsupported_dtype(2, dims, DataType::tf_bool);
+  BadDTypeTensor unsupported_dtype(2, dims, DataType::tf_bool);
   EXPECT_THROW(tf::dispatch::resolve_add_key(&unsupported_dtype,
                                              &unsupported_dtype,
                                              &unsupported_dtype, device::cpu),
@@ -403,6 +418,36 @@ TEST(KernelDispatchTest, CustomDTypeKernelRegistrationAndExecution) {
   Tensor<OtherScalar> other(2, dims, DataType::tf_custom);
   EXPECT_THROW(run_add(&a, &other, &out, ctx), std::runtime_error);
   EXPECT_THROW(run_add(&a, &b, &other, ctx), std::runtime_error);
+  // Callables remain valid after another custom kernel entry is inserted into
+  // the registry (which may rehash the unordered_map).
+  ASSERT_TRUE((tf::dispatch::register_custom_binary_op<
+               OtherScalar, tf::dispatch::kernels::add_op>(
+      tf::ops::type::add)));
+  OtherScalar other_vals[4] = {OtherScalar{5}, OtherScalar{6},
+                               OtherScalar{7}, OtherScalar{8}};
+  other.initData(other_vals);
+  Tensor<OtherScalar> other_out(2, dims, DataType::tf_custom);
+  auto other_key = run_add(&other, &other, &other_out, ctx);
+  EXPECT_EQ(other_key.implementation, "custom");
+  EXPECT_EQ(other_out.getData()[0].value, 10);
+  auto first_key = run_add(&a, &b, &out, ctx);
+  EXPECT_EQ(first_key.implementation, "custom");
+  EXPECT_EQ(out.getData()[0].value, av[0].value + bv[0].value);
+}
+
+TEST(KernelDispatchTest, SelectedDeviceMatchesGlobalKernelPolicy) {
+  const KernelType global = get_global_kernel();
+#ifdef ENABLE_CUDA
+  const device expected =
+      (global == KernelType::AUTO || global == KernelType::GPU)
+          ? device::cuda
+          : device::cpu;
+#else
+  const device expected =
+      global == KernelType::GPU ? device::cuda : device::cpu;
+#endif
+  EXPECT_EQ(tf::dispatch::selected_device(), expected);
+  EXPECT_EQ(tf::dispatch::selected_device(), expected);
 }
 
 TEST(KernelDispatchTest, DtypeContractsDescribeForwardAndGradientSupport) {
