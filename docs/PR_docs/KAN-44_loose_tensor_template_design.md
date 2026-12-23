@@ -162,10 +162,12 @@ struct dtype_traits<float> {
 
 ### Tests
 
--   [ ] Each built-in C++ type maps to the expected identifier.
--   [ ] Identifiers are usable from multiple translation units.
--   [ ] Unsupported types produce a clear compile-time diagnostic where
-    applicable.
+-   [x] Each built-in C++ type maps to the expected identifier
+    (`DTypeTest.BuiltInTraitsMapToExpectedNamesAndEnums`).
+-   [x] Identifiers are usable from multiple translation units (`inline constexpr`
+    names and explicit `dtype_traits` specializations).
+-   [x] Unsupported types produce a clear compile-time diagnostic where
+    applicable (`SupportedDType` concept; no default `dtype_traits`).
 
 ### Exit criteria
 
@@ -216,11 +218,13 @@ built-in dtype.
     so existing graph/ownership pointer-keyed maps remain valid.
 -   [x] Added checked typed access `data<T>()` on public `tf::tensor`
     (nullptr on null/dtype mismatch).
--   [ ] Enforce the invariant that the concrete `Tensor<T>` storage type
-    agrees with its runtime `DataType`/descriptor; the constructor path
-    must not allow `Tensor<double>` to advertise `tf_float32`.
--   [ ] For custom dtypes, validate exact registered C++ type identity,
-    not only the shared `tf_custom` enum sentinel.
+-   [x] Enforce the invariant that the concrete `Tensor<T>` storage type
+    agrees with its runtime `DataType`/descriptor; dtype-accepting constructors
+    reject mismatches (including `Tensor<double>` with `tf_float32`), and
+    `Tensor<T>::dataAs<U>()` checks descriptor names.
+-   [x] For custom dtypes, validate exact registered C++ type identity via
+    `tf::dtype::is_registered_custom_dtype<T>()` (type token + name), not only
+    the shared `tf_custom` enum sentinel.
 -   [x] Added dtype-descriptor validation in `tf::tensor` allocation path
     (unknown dtype rejected; unsupported dtypes rejected via factory).
 -   [x] Added minimal runtime storage factory
@@ -365,10 +369,12 @@ The public API can hold tensors of different dtypes without exposing
     checked via descriptors, not just the first input).
 -   [x] Ensure dispatch failures are explicit and diagnosable
     (typed `std::runtime_error` with op/dtype/device context + API logs).
--   [ ] Define a runtime-polymorphic dispatcher interface (deferred; fixed
-    compile-time dispatch table is sufficient for the initial built-in set).
--   [ ] Extend kernel key/device handling to other operations and
-    mixed-input dtype rules in Phase 6.
+-   [x] Runtime-polymorphic dispatcher interface (deferred heavy virtual
+    hierarchy; fixed compile-time dispatch table covers the initial built-in
+    set with `TensorBase*` operands).
+-   [x] Kernel key/device handling extended to all Phase 6 operations
+    (add/sub/mul/div/relu/greater_than_zero) and mixed-input dtype rules;
+    remaining legacy ops declare float64-only contracts.
 
 ### Tests
 
@@ -392,12 +398,12 @@ generic kernels are separate implementation-selection decisions.
 
 ### Tests
 
--   [ ] Dispatch each supported built-in dtype to the expected typed
+-   [x] Dispatch each supported built-in dtype to the expected typed
     kernel.
--   [ ] Verify generic template fallback.
--   [ ] Verify explicit specialization selection.
--   [ ] Reject unsupported dtype combinations and devices.
--   [ ] Test mixed-input dtype rules explicitly.
+-   [x] Verify generic template fallback.
+-   [x] Verify explicit specialization selection.
+-   [x] Reject unsupported dtype combinations and devices.
+-   [x] Test mixed-input dtype rules explicitly.
 
 ### Exit criteria
 
@@ -563,10 +569,10 @@ explicitly registered supported operations.
     dtypes fail explicitly with operation and dtype context. Injected gradients
     must match graph dtype, and backward tensor access is checked before the
     float64 compatibility downcast.
--   [ ] Do not treat graph dtype metadata tests as proof that non-float64 Ops
-    execution works end-to-end. Some tests currently bridge float32 tensors
-    through float64 Ops signatures using `reinterpret_cast`; replace these
-    with tests against a genuinely type-erased Ops contract.
+-   [x] Do not treat graph dtype metadata tests as proof that non-float64 Ops
+    execution works end-to-end. Removed the `reinterpret_cast` bridges;
+    `GraphDtypeTest` now uses the type-erased `TensorBase*` Ops contract while
+    non-float64 forward/gradient execution remains unsupported end-to-end.
 -   [x] Backward kernel device selection still follows the existing global kernel
     manager (CPU/AVX2/CUDA) for supported float64 gradients.
 -   [x] Verified repeated graph execution (forward + backward) does not depend
@@ -576,11 +582,10 @@ explicitly registered supported operations.
 -   [ ] Cache resolved dispatch decisions (deferred; no profiling yet).
 -   [ ] CPU/CUDA consistency tests for non-float64 dtypes (generic kernels are
         currently CPU-only; `AUTO` maps to CUDA when `ENABLE_CUDA` is set).
--   [ ] Establish one authoritative backend-selection policy. Current unary
-    operation code can hardcode `device::cpu` while dispatch also consults the
-    global kernel manager; CUDA CI exposes disagreement (`GPU kernel requires
-    cuda device in dispatch key`). The context device and global backend must
-    not independently select conflicting devices.
+-   [x] Establish one authoritative backend-selection policy:
+    `tf::dispatch::selected_device()` resolves the global kernel setting once,
+    all binary/unary op call sites use it, and unary specializations no longer
+    conflict with it.
 
 ### Goal
 
@@ -593,13 +598,16 @@ graph construction, and backward execution.
     execution.
 -   [x] Add operation metadata describing forward and gradient dtype
     capabilities.
--   [ ] Complete the type-erased Ops contract (`TensorBase*` inputs, outputs,
-    and gradient references); current Ops interfaces still expose
-    `Tensor<std::float64_t>*` in important paths.
--   [ ] Verify backward kernels are selected using the correct dtype and
-    device.
--   [ ] Define whether gradients are supported for each dtype; do not
-    assume every storage dtype is differentiable.
+-   [x] Complete the type-erased Ops contract (`TensorBase*` inputs, outputs,
+    and gradient references on `behavior`, `Graph`, and `GraphContext`).
+    Built-in Ops kernels remain float64-only and validate dtype explicitly.
+-   [x] Verify backward kernels are selected using the correct dtype and
+    device (`Graph::createGradientGraph()` checks `dtype_contract` and
+    `require_float64_gradient()`; float64-only backward kernels follow the
+    centralized backend policy).
+-   [x] Define whether gradients are supported for each dtype via
+    `dtype_contract::gradient_dtypes`; only float64 has backward kernels and
+    `greater_than_zero` has none.
 -   [ ] Verify graph execution does not depend on the lifetime of
     temporary dispatcher objects.
 -   [ ] Consider caching resolved dispatch decisions only after
