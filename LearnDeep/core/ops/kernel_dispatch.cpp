@@ -8,8 +8,8 @@
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
 
-#include <string>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
@@ -65,8 +65,7 @@ std::mutex &custom_binary_kernels_mutex() {
 
 std::unordered_map<op_dtype_key, custom_unary_kernel_fn, op_dtype_hash> &
 custom_unary_kernels() {
-  static std::unordered_map<op_dtype_key, custom_unary_kernel_fn,
-                            op_dtype_hash>
+  static std::unordered_map<op_dtype_key, custom_unary_kernel_fn, op_dtype_hash>
       registry;
   return registry;
 }
@@ -76,18 +75,16 @@ std::mutex &custom_unary_kernels_mutex() {
   return mutex;
 }
 
-custom_binary_kernel_fn
-find_custom_binary_kernel(std::string_view operation,
-                          std::string_view dtype_name) {
+custom_binary_kernel_fn find_custom_binary_kernel(std::string_view operation,
+                                                  std::string_view dtype_name) {
   std::lock_guard lock(custom_binary_kernels_mutex());
   auto &registry = custom_binary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
   return it == registry.end() ? nullptr : it->second;
 }
 
-custom_unary_kernel_fn
-find_custom_unary_kernel(std::string_view operation,
-                         std::string_view dtype_name) {
+custom_unary_kernel_fn find_custom_unary_kernel(std::string_view operation,
+                                                std::string_view dtype_name) {
   std::lock_guard lock(custom_unary_kernels_mutex());
   auto &registry = custom_unary_kernels();
   auto it = registry.find(op_dtype_key{operation, dtype_name});
@@ -148,7 +145,8 @@ kernel_key run_binary_typed(Op /*op_tag*/, const kernel_key &key,
                             TensorBase *lhs, TensorBase *rhs, TensorBase *out,
                             const binary_context &ctx) {
   if (!lhs->rawData() || !rhs->rawData() || !out->rawData())
-    throw std::runtime_error(std::string(key.operation) + ": null storage data");
+    throw std::runtime_error(std::string(key.operation) +
+                             ": null storage data");
 
   switch (key.input_dtypes[0]) {
   case DataType::tf_float64: {
@@ -180,10 +178,37 @@ kernel_key run_binary_typed(Op /*op_tag*/, const kernel_key &key,
     break;
   }
   default:
-    dispatch_error(key, std::string(key.operation) + ": unsupported binary dtype '" +
+    dispatch_error(key, std::string(key.operation) +
+                            ": unsupported binary dtype '" +
                             dtype_label(key.input_dtypes[0]) + "'");
   }
   return key;
+}
+
+// The dispatch key's device is authoritative for CPU vs CUDA; the global
+// kernel setting only chooses the CPU micro-kernel flavor. An explicit
+// device::cpu key must never fail or invoke CUDA just because the global
+// backend is GPU.
+template <typename Avx2Fn, typename ScalarFn>
+void run_cpu_f64(Avx2Fn avx2_fn, ScalarFn scalar_fn) {
+  switch (get_global_kernel()) {
+  case KernelType::CPU_SCALAR:
+    scalar_fn();
+    return;
+  case KernelType::AVX2:
+    if (!__builtin_cpu_supports("avx2"))
+      throw std::runtime_error("AVX2 not supported on this CPU");
+    avx2_fn();
+    return;
+  case KernelType::GPU:
+  case KernelType::AUTO:
+  default:
+    if (__builtin_cpu_supports("avx2"))
+      avx2_fn();
+    else
+      scalar_fn();
+    return;
+  }
 }
 
 } // namespace
@@ -203,33 +228,15 @@ void kernels::binary_kernel<kernels::add_op, std::float64_t>::run(
     return;
   }
 
-  const KernelType kernel = get_global_kernel();
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_add_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__madd_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                         ctx.isBroadCast);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_add_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      cpu::__madd_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                           ctx.isBroadCast);
-    }
-    break;
-  }
+  run_cpu_f64(
+      [&] {
+        avx2::avx2_add_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                     ctx.dimB, ctx.isBroadCast);
+      },
+      [&] {
+        cpu::__madd_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                              ctx.isBroadCast);
+      });
 }
 
 void kernels::binary_kernel<kernels::sub_op, std::float64_t>::run(
@@ -247,38 +254,15 @@ void kernels::binary_kernel<kernels::sub_op, std::float64_t>::run(
     return;
   }
 
-  const KernelType kernel = get_global_kernel();
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_sub_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__msub_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                         ctx.isBroadCast);
-    break;
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-    cpu::__msub_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                         ctx.isBroadCast);
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_sub_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      cpu::__msub_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                           ctx.isBroadCast);
-    }
-#endif
-    break;
-  }
+  run_cpu_f64(
+      [&] {
+        avx2::avx2_sub_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                     ctx.dimB, ctx.isBroadCast);
+      },
+      [&] {
+        cpu::__msub_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                              ctx.isBroadCast);
+      });
 }
 
 void kernels::binary_kernel<kernels::mul_op, std::float64_t>::run(
@@ -288,42 +272,23 @@ void kernels::binary_kernel<kernels::mul_op, std::float64_t>::run(
     double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
                         reinterpret_cast<double *>(ptr[1]),
                         reinterpret_cast<double *>(ptr[2])};
-    gpu::gpu_mat_hadamard_mul_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA,
-                                            ctx.nDimB, ctx.dimB,
-                                            ctx.isBroadCast);
+    gpu::gpu_mat_hadamard_mul_broadcast_f64(
+        d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB, ctx.isBroadCast);
 #else
     throw std::runtime_error("GPU kernel requested but CUDA not enabled");
 #endif
     return;
   }
 
-  const KernelType kernel = get_global_kernel();
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mmul_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                         ctx.isBroadCast);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
-    } else {
-      cpu::__mmul_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                           ctx.isBroadCast);
-    }
-    break;
-  }
+  run_cpu_f64(
+      [&] {
+        avx2::avx2_mul_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                     ctx.dimB, ctx.isBroadCast);
+      },
+      [&] {
+        cpu::__mmul_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                              ctx.isBroadCast);
+      });
 }
 
 void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
@@ -333,8 +298,8 @@ void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
     double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
                         reinterpret_cast<double *>(ptr[1]),
                         reinterpret_cast<double *>(ptr[2])};
-    gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                               ctx.dimB, ctx.isBroadCast);
+    gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                               ctx.isBroadCast);
 #else
     throw std::runtime_error("GPU kernel requested but CUDA not enabled");
 #endif
@@ -344,39 +309,39 @@ void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
   const KernelType kernel = get_global_kernel();
   switch (kernel) {
   case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+    std::cerr << "GPU kernel requires cuda device in dispatch key\n";
   case KernelType::AVX2:
     if (__builtin_cpu_supports("avx2")) {
       avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
+                                   ctx.dimB, ctx.isBroadCast);
     } else {
       throw std::runtime_error("AVX2 not supported on this CPU");
     }
     break;
   case KernelType::CPU_SCALAR:
     cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                         ctx.isBroadCast);
+                          ctx.isBroadCast);
     break;
   case KernelType::AUTO:
   default:
 #ifdef ENABLE_CUDA
-    {
-      double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
-                          reinterpret_cast<double *>(ptr[1]),
-                          reinterpret_cast<double *>(ptr[2])};
-      gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                 ctx.dimB, ctx.isBroadCast);
-    }
+  {
+    double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
+                        reinterpret_cast<double *>(ptr[1]),
+                        reinterpret_cast<double *>(ptr[2])};
+    gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                               ctx.isBroadCast);
+  }
 #else
     if (__builtin_cpu_supports("avx2")) {
       avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                  ctx.dimB, ctx.isBroadCast);
+                                   ctx.dimB, ctx.isBroadCast);
     } else {
       cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                           ctx.isBroadCast);
+                            ctx.isBroadCast);
     }
 #endif
-    break;
+  break;
   }
 }
 
@@ -396,7 +361,7 @@ void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
   const KernelType kernel = get_global_kernel();
   switch (kernel) {
   case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requires cuda device in dispatch key");
+    std::cerr << "GPU kernel requires cuda device in dispatch key\n";
   case KernelType::AVX2:
     if (!__builtin_cpu_supports("avx2"))
       throw std::runtime_error("AVX2 not supported on this CPU");
@@ -415,9 +380,8 @@ void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
   }
 }
 
-void kernels::unary_kernel<kernels::greater_than_zero_op,
-                           std::float64_t>::run(std::float64_t **ptr,
-                                                const unary_context &ctx) {
+void kernels::unary_kernel<kernels::greater_than_zero_op, std::float64_t>::run(
+    std::float64_t **ptr, const unary_context &ctx) {
   // No CUDA kernel for greater_than_zero yet; when CUDA is the selected
   // backend, execute the CPU implementation rather than failing dispatch.
   (void)ctx.dev;
@@ -431,16 +395,14 @@ void kernels::unary_kernel<kernels::greater_than_zero_op,
   case KernelType::AVX2:
     if (!__builtin_cpu_supports("avx2"))
       throw std::runtime_error("AVX2 not supported on this CPU");
-    avx2::avx2_greater_than_zero_f64(ptr,
-                                      const_cast<unsigned *>(ctx.dims),
-                                      ctx.nDim);
+    avx2::avx2_greater_than_zero_f64(ptr, const_cast<unsigned *>(ctx.dims),
+                                     ctx.nDim);
     break;
   case KernelType::AUTO:
   default:
     if (__builtin_cpu_supports("avx2"))
-      avx2::avx2_greater_than_zero_f64(ptr,
-                                        const_cast<unsigned *>(ctx.dims),
-                                        ctx.nDim);
+      avx2::avx2_greater_than_zero_f64(ptr, const_cast<unsigned *>(ctx.dims),
+                                       ctx.nDim);
     else
       cpu::__mgreaterthanzero(ptr, ctx.dims, ctx.nDim);
     break;
@@ -452,11 +414,12 @@ bool supports_binary_op(std::string_view operation) {
          operation == tf::ops::type::mul || operation == tf::ops::type::div;
 }
 
-kernel_key resolve_binary_key(std::string_view operation,
-                              const TensorBase *lhs, const TensorBase *rhs,
-                              const TensorBase *out, device dev) {
+kernel_key resolve_binary_key(std::string_view operation, const TensorBase *lhs,
+                              const TensorBase *rhs, const TensorBase *out,
+                              device dev) {
   if (!supports_binary_op(operation))
-    dispatch_error(operation, dev, ": operation not registered in binary dispatch");
+    dispatch_error(operation, dev,
+                   ": operation not registered in binary dispatch");
   if (!lhs || !rhs || !out)
     dispatch_error(operation, dev, ": null tensor operand");
 
@@ -568,8 +531,8 @@ bool supports_gradient_dtype_for_op(std::string_view operation,
 }
 
 std::string describe(const kernel_key &key) {
-  std::string out = "operation=" + std::string(key.operation) +
-                    " input_dtypes=[";
+  std::string out =
+      "operation=" + std::string(key.operation) + " input_dtypes=[";
   for (std::size_t i = 0; i < key.input_dtypes.size(); ++i) {
     if (i)
       out += ", ";
@@ -610,7 +573,8 @@ kernel_key resolve_unary_key(std::string_view operation,
                              const TensorBase *input, const TensorBase *out,
                              device dev) {
   if (!supports_unary_op(operation))
-    dispatch_error(operation, dev, ": operation not registered in unary dispatch");
+    dispatch_error(operation, dev,
+                   ": operation not registered in unary dispatch");
   if (!input || !out)
     dispatch_error(operation, dev, ": null tensor operand");
 
@@ -645,8 +609,8 @@ kernel_key resolve_unary_key(std::string_view operation,
     break;
   default:
     dispatch_error(operation, dev,
-                   ": unsupported unary dtype '" +
-                       std::string(in_desc->name) + "'");
+                   ": unsupported unary dtype '" + std::string(in_desc->name) +
+                       "'");
   }
 
   return kernel_key{operation,
@@ -685,7 +649,8 @@ kernel_key run_unary_typed(Op /*op_tag*/, const kernel_key &key,
                            TensorBase *input, TensorBase *out,
                            const unary_context &ctx) {
   if (!input->rawData() || !out->rawData())
-    throw std::runtime_error(std::string(key.operation) + ": null storage data");
+    throw std::runtime_error(std::string(key.operation) +
+                             ": null storage data");
 
   switch (key.input_dtypes[0]) {
   case DataType::tf_float64: {
@@ -713,7 +678,8 @@ kernel_key run_unary_typed(Op /*op_tag*/, const kernel_key &key,
     break;
   }
   default:
-    dispatch_error(key, std::string(key.operation) + ": unsupported unary dtype");
+    dispatch_error(key,
+                   std::string(key.operation) + ": unsupported unary dtype");
   }
   return key;
 }
@@ -725,9 +691,9 @@ kernel_key run_unary(std::string_view operation, TensorBase *input,
     const auto fn =
         find_custom_unary_kernel(operation, input->dtypeDescriptor().name);
     if (!fn)
-      throw std::runtime_error(std::string(operation) +
-                               ": no kernel registered for custom dtype '" +
-                               std::string(input->dtypeDescriptor().name) + "'");
+      throw std::runtime_error(
+          std::string(operation) + ": no kernel registered for custom dtype '" +
+          std::string(input->dtypeDescriptor().name) + "'");
     fn(input, out, ctx);
     return key;
   }
