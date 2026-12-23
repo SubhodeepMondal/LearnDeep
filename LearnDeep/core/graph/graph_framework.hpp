@@ -60,8 +60,8 @@ class Graph {
   node *gradient_ops_root_node;
 
   void register_dtype(TensorBase *t, const char *where);
-  Tensor<std::float64_t> *require_float64_gradient(TensorBase *t,
-                                                   const char *where) const;
+  TensorBase *require_float64_gradient(TensorBase *t,
+                                       const char *where) const;
 
   void dfs(node *start_node, std::unordered_set<node *> &visited,
            Functions func);
@@ -102,7 +102,7 @@ public:
 
   void createGradientGraph();
 
-  std::vector<Tensor<std::float64_t> *> getGradient(Ops *ops);
+  std::vector<TensorBase *> getGradient(Ops *ops);
 
   void compute();
 
@@ -111,10 +111,9 @@ public:
   std::vector<void *> getDataNodes();
 
   void getIncomingGradientForOpsNode(
-      node *ops, std::vector<Tensor<std::float64_t> *> &gradient_tensors);
+      node *ops, std::vector<TensorBase *> &gradient_tensors);
 
-  Tensor<std::float64_t> *
-  getGradientTensor(Tensor<std::float64_t> *input_tensor);
+  TensorBase *getGradientTensor(TensorBase *input_tensor);
 
   void injectGradient(TensorBase *gradient_for,
                       TensorBase *injection_gradient);

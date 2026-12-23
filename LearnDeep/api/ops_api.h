@@ -152,12 +152,16 @@ public:
     return fallback;
   }
 
+  // Type-erased graph-facing interface (KAN-44 review follow-up). Ops
+  // implementations retain their own float64/legacy compute kernels, but
+  // inputs, outputs, and gradient references crossing the Graph boundary are
+  // TensorBase* with runtime dtype validation.
   virtual void compute() = 0;
-  virtual void initializeoutput(Tensor<std::float64_t> *) = 0;
-  virtual void initializeinputs(Tensor<std::float64_t> **input_a) = 0;
+  virtual void initializeoutput(TensorBase *) = 0;
+  virtual void initializeinputs(TensorBase **input_a) = 0;
 
-  virtual Tensor<std::float64_t> *getoutput() = 0;
-  virtual std::vector<Tensor<std::float64_t> *> getinputs() = 0;
+  virtual TensorBase *getoutput() = 0;
+  virtual std::vector<TensorBase *> getinputs() = 0;
 
   // Validation/normalization hook. Config is already stored in config_ by
   // setConfig(); overrides should read/update config_ rather than copy fields.
@@ -165,15 +169,15 @@ public:
   virtual void configure(const config &cfg) { setConfig(cfg); }
 
   virtual void addGradGraph(Graph * /*gradient_graph*/) {}
-  virtual Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> * /*gradient_input*/) {
+  virtual TensorBase *
+  getOutgoingGradientTensor(TensorBase * /*gradient_input*/) {
     return nullptr;
   }
-  virtual Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> * /*tensor*/) {
+  virtual TensorBase *
+  getIncomingGradientTensor(TensorBase * /*tensor*/) {
     return nullptr;
   }
-  virtual std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
+  virtual std::vector<TensorBase *> getAllOutgoingGradientTensors() {
     return {};
   }
 
@@ -181,20 +185,6 @@ public:
   virtual void printoutput() {}
   virtual void autograd() {}
   virtual void destory() {}
-
-  // Legacy hooks still declared on some ops implementations.
-  virtual void recursive_iterator(unsigned /*index*/, unsigned * /*dimension_arr*/,
-                                  Tensor<std::float64_t> /*input_b*/,
-                                  Tensor<std::float64_t> & /*output*/,
-                                  std::string /*function_name*/,
-                                  unsigned * /*ui_arr*/,
-                                  std::float64_t * /*dl_arr*/,
-                                  Tensor<std::float64_t> * /*misc_arr*/) {}
-  virtual void recursive_sum(unsigned /*index*/, unsigned * /*dimension_arr*/,
-                             Tensor<std::float64_t> /*input_b*/,
-                             Tensor<std::float64_t> & /*output*/,
-                             unsigned /*reduction_dim*/,
-                             std::float64_t * /*temp_input*/) {}
 };
 
 // A factory returns raw ownership to the graph/runtime, which is the only place

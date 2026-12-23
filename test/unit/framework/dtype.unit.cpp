@@ -249,6 +249,28 @@ TEST(DTypeTest, StorageRejectsMismatchedRuntimeDTypeAndUnregisteredCustomType) {
   EXPECT_EQ(registered.getDataType(), DataType::tf_custom);
 }
 
+TEST(DTypeTest, TypeErasedHelpersRejectDtypeMismatch) {
+  unsigned dims[2] = {2, 2};
+  Tensor<std::float32_t> f32(2, dims, DataType::tf_float32);
+  Tensor<std::float64_t> f64(2, dims, DataType::tf_float64);
+  TensorBase *f32_base = &f32;
+  TensorBase *f64_base = &f64;
+
+  EXPECT_EQ(f32_base->dataAs<std::float64_t>(), nullptr);
+  ASSERT_NE(f32_base->dataAs<std::float32_t>(), nullptr);
+  ASSERT_NE(f64_base->dataAs<std::float64_t>(), nullptr);
+  EXPECT_THROW(f64_base->copyFrom(f32_base), std::runtime_error);
+  // Built-in arithmetic storage supports type-erased scalar fill; custom
+  // non-arithmetic scalars are rejected explicitly.
+  f64_base->initDataScalar(2.5);
+  for (unsigned i = 0; i < f64.getNoOfElem(); ++i)
+    EXPECT_DOUBLE_EQ(f64.getData()[i], 2.5);
+  Tensor<MyScalar> custom(2, dims, DataType::tf_custom);
+  TensorBase *custom_base = &custom;
+  EXPECT_THROW(custom_base->initDataScalar(1.0), std::runtime_error);
+  EXPECT_THROW(f64_base->copyFrom(custom_base), std::runtime_error);
+}
+
 static_assert(tf::dtype::SupportedDType<std::float64_t>);
 static_assert(tf::dtype::SupportedDType<std::int8_t>);
 static_assert(!tf::dtype::SupportedDType<std::string>);

@@ -729,13 +729,16 @@ checklists above; it does not mark the remaining migration as complete.
     remains float64-only (`is_float64`, float64 output allocation and
     float64 execution requests). Generic kernel support does not yet mean
     public float32 support.
--   Graph metadata is partly type-erased, but the Ops/behavior interface still
-    exposes `Tensor<std::float64_t>*` for inputs, outputs and gradients. The
-    Graph-to-Ops boundary must be migrated to `TensorBase*` before claiming
-    fully runtime-typed graph execution.
--   Tests must not use `reinterpret_cast<Tensor<double>*>` to pass non-float64
-    storage through float64 Ops signatures. Replace these with type-erased
-    interface tests.
+-   [x] Graph metadata and the Ops/behavior interface are now type-erased:
+    `behavior` inputs, outputs, and gradient references use `TensorBase*`, as
+    do `Graph::getGradient`, `Graph::getGradientTensor`, and
+    `GraphContext`. Built-in Ops implementations remain float64-only at their
+    compute kernels and validate dtype via `float64_data()` /
+    `TensorBase::dataAs<T>()` / `copyFrom()`; this is not yet fully
+    runtime-typed graph execution.
+-   [x] Removed all `reinterpret_cast<Tensor<double>*>` bridges from
+    `GraphDtypeTest`; non-float64 storage now passes through type-erased
+    `TensorBase*` Ops signatures.
 -   Keep dtype capabilities explicit at each layer: storage support, kernel
     support, operation support, public API support and gradient support are
     distinct claims.
@@ -746,8 +749,8 @@ checklists above; it does not mark the remaining migration as complete.
 2.  [x] Fix custom registry callable lifetime under concurrent registration.
 3.  [x] Centralize backend resolution and restore CUDA CI locally (CI rerun
     pending).
-4.  [ ] Migrate Ops/behavior inputs, outputs and gradient references to
-    `TensorBase*`.
+4.  [x] Migrate Ops/behavior inputs, outputs and gradient references to
+    `TensorBase*` and remove reinterpret-cast bridge tests.
 5.  [ ] Only then extend the public ops API beyond float64, with output
     allocation and gradient support declared explicitly per operation and
     dtype.

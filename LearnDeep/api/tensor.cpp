@@ -308,7 +308,7 @@ tf::graph_context::~graph_context() {
 }
 
 tf::tensor tf::graph_context::get_gradient(tensor &a) {
-  Tensor<std::float64_t> *temp_ptr =
+  TensorBase *temp_ptr =
       static_cast<GraphContext *>(this->graph_ctx)
           ->graph_get_gradient(a.getPtr());
 

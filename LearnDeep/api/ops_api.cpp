@@ -37,7 +37,7 @@ using owned_tensor = std::unique_ptr<Tensor<std::float64_t>>;
 struct execution_request {
   std::string_view type_name;
   DataType dt_type;
-  std::vector<Tensor<std::float64_t> *> inputs;
+  std::vector<TensorBase *> inputs;
   bool graph_flag{false};
   const config *cfg{nullptr};
   const char *op_name{nullptr};
@@ -86,7 +86,7 @@ tf::tensor execute(execution_request &request) {
   if (!op)
     return {};
 
-  Tensor<std::float64_t> *first_input = request.inputs.front();
+  TensorBase *first_input = request.inputs.front();
   owned_tensor out = allocate_output_tensor(
       request.dt_type,
       request.out_n_dims ? request.out_n_dims : first_input->getNoOfDimensions(),
@@ -100,10 +100,10 @@ tf::tensor execute(execution_request &request) {
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && request.graph_flag) {
-    for (Tensor<std::float64_t> *input : request.inputs)
+    for (TensorBase *input : request.inputs)
       g->addNode(input);
     g->addNode(op.get());
-    for (Tensor<std::float64_t> *input : request.inputs)
+    for (TensorBase *input : request.inputs)
       g->addEdge(input, op.get());
     g->addNode(out.get());
     g->addEdge(op.get(), out.get());
@@ -361,7 +361,7 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
   if (!opsreducesum)
     return {};
 
-  Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
+  TensorBase *inputs[1] = {input.getPtr()};
   owned_tensor temp_reducesum;
   if (input.getPtr()->getNoOfDimensions() - 1 <= 0) {
     unsigned arr[1] = {1};
@@ -388,7 +388,7 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
   if (!opsscale)
     return {};
 
-  Tensor<std::float64_t> *temp_inputs[1] = {temp_reducesum.get()};
+  TensorBase *temp_inputs[1] = {temp_reducesum.get()};
   opsscale->initializeinputs(temp_inputs);
   opsscale->initializeoutput(out.get());
 

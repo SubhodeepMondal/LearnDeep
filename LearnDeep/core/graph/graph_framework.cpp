@@ -65,14 +65,14 @@ void Graph::register_dtype(TensorBase *t, const char *where) {
   }
 }
 
-Tensor<std::float64_t> *
-Graph::require_float64_gradient(TensorBase *t, const char *where) const {
+TensorBase *Graph::require_float64_gradient(TensorBase *t,
+                                            const char *where) const {
   if (!t)
     return nullptr;
   if (t->dtypeDescriptor().name != tf::dtype::names::tf_float64)
     throw std::runtime_error(std::string(where) + ": unsupported gradient dtype '" +
                              std::string(t->dtypeDescriptor().name) + "'");
-  return static_cast<Tensor<std::float64_t> *>(t);
+  return t;
 }
 
 void Graph::addNode(TensorBase *input_node) {
@@ -310,8 +310,8 @@ void Graph::createGradientGraph() {
   }
 }
 
-std::vector<Tensor<std::float64_t> *> Graph::getGradient(Ops *ops) {
-  std::vector<Tensor<std::float64_t> *> gradient_tensors;
+std::vector<TensorBase *> Graph::getGradient(Ops *ops) {
+  std::vector<TensorBase *> gradient_tensors;
   auto graph_it = graph.find(reinterpret_cast<unsigned long>(ops));
   if (graph_it == graph.end() || !graph_it->second) {
     throw std::runtime_error("Graph::getGradient: op is not in forward graph");
@@ -326,7 +326,7 @@ std::vector<Tensor<std::float64_t> *> Graph::getGradient(Ops *ops) {
 }
 
 void Graph::getIncomingGradientForOpsNode(
-    node *ops_node, std::vector<Tensor<std::float64_t> *> &gradient_tensors) {
+    node *ops_node, std::vector<TensorBase *> &gradient_tensors) {
 
   //   [ node:data ]
   //         |
@@ -353,8 +353,7 @@ void Graph::getIncomingGradientForOpsNode(
   }
 }
 
-Tensor<std::float64_t> *
-Graph::getGradientTensor(Tensor<std::float64_t> *input_tensor) {
+TensorBase *Graph::getGradientTensor(TensorBase *input_tensor) {
   node *input_node = graph[reinterpret_cast<unsigned long>(input_tensor)];
 
   auto it = std::find(root_node->output_nodes.begin(),

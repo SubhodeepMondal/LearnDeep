@@ -26,6 +26,37 @@ public:
   virtual void *rawData() = 0;
   virtual const void *rawData() const = 0;
 
+  // Checked typed data access from the type-erased interface. Returns nullptr
+  // when the runtime descriptor name does not match U's registered dtype name.
+  template <typename U> U *dataAs() {
+    if constexpr (tf::dtype::SupportedDType<U>) {
+      if (dtypeDescriptor().name != tf::dtype::name_of<U>())
+        return nullptr;
+      return static_cast<U *>(rawData());
+    } else {
+      return nullptr;
+    }
+  }
+
+  template <typename U> const U *dataAs() const {
+    if constexpr (tf::dtype::SupportedDType<U>) {
+      if (dtypeDescriptor().name != tf::dtype::name_of<U>())
+        return nullptr;
+      return static_cast<const U *>(rawData());
+    } else {
+      return nullptr;
+    }
+  }
+
+  // Type-erased initialization used by Ops/behavior implementations. Built-in
+  // backward/legacy ops require arithmetic storage; custom scalar types throw
+  // on scalar fill rather than being silently reinterpreted.
+  virtual void initDataScalar(double value) = 0;
+  virtual void initDataFromRaw(const void *src) = 0;
+  virtual void initRandData(double lower_limit, double upper_limit) = 0;
+  virtual void reshape(unsigned n, const unsigned *dims) = 0;
+  virtual void copyFrom(const TensorBase *src) = 0;
+
   // Runtime-polymorphic data dump used by graph traversal so non-float64
   // data nodes print their own element type.
   virtual void printData() = 0;

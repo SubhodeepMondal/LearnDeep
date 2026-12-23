@@ -81,12 +81,9 @@ TEST(GraphDtypeTest, RetainsNonFloat64NodeDtypeAndRejectsBackward) {
   a->initData(const_cast<std::float32_t *>(av));
   b->initData(const_cast<std::float32_t *>(bv));
   auto op = std::make_unique<Opsadd>();
-  Tensor<std::float64_t> *inputs[2] = {
-      reinterpret_cast<Tensor<std::float64_t> *>(a.get()),
-      reinterpret_cast<Tensor<std::float64_t> *>(b.get())};
+  TensorBase *inputs[2] = {a.get(), b.get()};
   op->initializeinputs(inputs);
-  op->initializeoutput(
-      reinterpret_cast<Tensor<std::float64_t> *>(out.get()));
+  op->initializeoutput(out.get());
 
   Graph g;
   g.addNode(a.get());
@@ -123,12 +120,9 @@ TEST(GraphDtypeTest, RejectsUnsupportedForwardDtype) {
   auto b = std::make_unique<Tensor<std::int8_t>>(2, dims, DataType::tf_int8);
   auto out = std::make_unique<Tensor<std::int8_t>>(2, dims, DataType::tf_int8);
   auto op = std::make_unique<Opsadd>();
-  Tensor<std::float64_t> *inputs[2] = {
-      reinterpret_cast<Tensor<std::float64_t> *>(a.get()),
-      reinterpret_cast<Tensor<std::float64_t> *>(b.get())};
+  TensorBase *inputs[2] = {a.get(), b.get()};
   op->initializeinputs(inputs);
-  op->initializeoutput(
-      reinterpret_cast<Tensor<std::float64_t> *>(out.get()));
+  op->initializeoutput(out.get());
 
   Graph g;
   g.addNode(a.get());

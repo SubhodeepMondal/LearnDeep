@@ -81,7 +81,7 @@ public:
   template <typename U>
   U *dataAs() {
     if constexpr (tf::dtype::SupportedDType<U>) {
-      if (tf::dtype::data_type_of<U>() != this->tensor_type)
+      if (this->dtypeDescriptor().name != tf::dtype::name_of<U>())
         return nullptr;
       return reinterpret_cast<U *>(this->data);
     } else {
@@ -92,13 +92,16 @@ public:
   template <typename U>
   const U *dataAs() const {
     if constexpr (tf::dtype::SupportedDType<U>) {
-      if (tf::dtype::data_type_of<U>() != this->tensor_type)
+      if (this->dtypeDescriptor().name != tf::dtype::name_of<U>())
         return nullptr;
       return reinterpret_cast<const U *>(this->data);
     } else {
       return nullptr;
     }
   }
+
+  void initDataScalar(double value) override;
+  void initDataFromRaw(const void *src) override;
 
   void initData(T data);
 
@@ -111,7 +114,7 @@ public:
   /// @return returns unsigned array of dimension vector.
   void initPartialData(unsigned index, unsigned n, T *data_source);
 
-  void initRandData(double lower_limit, double upper_limit);
+  void initRandData(double lower_limit, double upper_limit) override;
 
   void initPreinitializedData(T *Data);
 
@@ -129,7 +132,8 @@ public:
 
   void printNoOfElements();
 
-  void reshape(unsigned n, const unsigned *arr);
+  void reshape(unsigned n, const unsigned *arr) override;
+  void copyFrom(const TensorBase *src) override;
 
   void resetDimensions(unsigned, unsigned *);
 

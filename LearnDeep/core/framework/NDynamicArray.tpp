@@ -346,6 +346,39 @@ template <typename T> void Tensor<T>::initData(T *data) {
     this->data[i] = data[i];
 };
 
+template <typename T> void Tensor<T>::initDataScalar(double value) {
+  if (!data)
+    throw std::runtime_error("Tensor<T>::initDataScalar: storage not initialized");
+  if constexpr (std::is_arithmetic_v<T>) {
+    const T converted = static_cast<T>(value);
+    for (unsigned i = 0; i < nElem; ++i)
+      data[i] = converted;
+  } else {
+    throw std::runtime_error(
+        "Tensor<T>::initDataScalar: scalar fill requires an arithmetic dtype");
+  }
+}
+
+template <typename T> void Tensor<T>::initDataFromRaw(const void *src) {
+  if (!src)
+    throw std::invalid_argument("Tensor<T>::initDataFromRaw: null source");
+  if (!data || nElem == 0)
+    throw std::runtime_error("Tensor<T>::initDataFromRaw: storage not initialized");
+  std::memcpy(data, src, nElem * sizeof(T));
+}
+
+template <typename T> void Tensor<T>::copyFrom(const TensorBase *src) {
+  if (!src)
+    throw std::invalid_argument("Tensor<T>::copyFrom: null source");
+  const auto *typed = dynamic_cast<const Tensor<T> *>(src);
+  if (!typed)
+    throw std::runtime_error(
+        "Tensor<T>::copyFrom: dtype mismatch (target '" +
+        std::string(this->dtypeDescriptor().name) + "', source '" +
+        std::string(src->dtypeDescriptor().name) + "')");
+  *this = *typed;
+}
+
 template <typename T> void Tensor<T>::initData(Tensor<T> incData) {
 
   nDim = incData.getNoOfDimensions();

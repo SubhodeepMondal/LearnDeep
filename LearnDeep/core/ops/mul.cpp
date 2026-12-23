@@ -47,9 +47,9 @@ void Opsmul::compute() {
   }
 
   std::float64_t *ptr[3];
-  ptr[0] = inputs[0]->getData();
-  ptr[1] = inputs[1]->getData();
-  ptr[2] = output->getData();
+  ptr[0] = float64_data(inputs[0]);
+  ptr[1] = float64_data(inputs[1]);
+  ptr[2] = float64_data(output);
 
   /* kernel dispatch*/
   this->kernel_dispatch(ptr, inputs[0]->getNoOfDimensions(),
@@ -70,18 +70,18 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  Tensor<std::float64_t> *tensor_ptr[2];
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -97,8 +97,8 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -106,8 +106,8 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   for (unsigned i = 0; i < 2; i++) {
@@ -118,8 +118,8 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
     tensor_ptr[1] = this->inputs[1 - i];
     ops_mul->initializeinputs(tensor_ptr);
 
-    Tensor<std::float64_t> *product =
-        new Tensor<std::float64_t>(*this->incoming_gradient);
+    TensorBase *product =
+        make_float64_copy(this->incoming_gradient);
     ops_mul->initializeoutput(product);
     gradient_graph->addGradientNode(ops_mul);
     gradient_graph->addGradientNode(tensor_ptr[0]);
@@ -129,7 +129,7 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
     gradient_graph->addGradientEdge(tensor_ptr[1], ops_mul);
     gradient_graph->addGradientEdge(ops_mul, product);
 
-    Tensor<std::float64_t> *input_gradient = product;
+    TensorBase *input_gradient = product;
     const unsigned input_rank = this->inputs[i]->getNoOfDimensions();
     const unsigned output_rank = this->output->getNoOfDimensions();
 
@@ -149,7 +149,7 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       reduce_keep_dims->setConfig(singleton_cfg);
       reduce_keep_dims->configure(reduce_keep_dims->getConfig());
       reduce_keep_dims->initializeinputs(&input_gradient);
-      Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
+      TensorBase *reduced = make_float64_storage();
       reduce_keep_dims->initializeoutput(reduced);
 
       gradient_graph->addGradientNode(reduce_keep_dims);
@@ -172,7 +172,7 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
       reduce_trailing_dims->setConfig(trailing_cfg);
       reduce_trailing_dims->configure(reduce_trailing_dims->getConfig());
       reduce_trailing_dims->initializeinputs(&input_gradient);
-      Tensor<std::float64_t> *reduced = new Tensor<std::float64_t>();
+      TensorBase *reduced = make_float64_storage();
       reduce_trailing_dims->initializeoutput(reduced);
 
       gradient_graph->addGradientNode(reduce_trailing_dims);
@@ -187,19 +187,19 @@ void Opsmul::addGradGraph(Graph *gradient_graph) {
   }
 }
 
-void Opsmul::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsmul::initializeinputs(TensorBase **inputs) {
   validate_elementwise_operands(inputs);
   unsigned i;
-  // this->inputs = new Tensor<std::float64_t> *[this->no_of_inputs];
+  // this->inputs = new TensorBase *[this->no_of_inputs];
 
   for (i = 0; i < 2; i++) {
     this->inputs.push_back(inputs[i]);
   }
 }
 
-void Opsmul::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsmul::initializeoutput(TensorBase *output) {
   this->output = output;
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opsmul::printinputs() {
@@ -216,8 +216,8 @@ void Opsmul::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsmul::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsmul::getOutgoingGradientTensor(TensorBase *gradient_input) {
   int i, it;
   bool flag = false;
   for (i = 0; i < 2; i++)

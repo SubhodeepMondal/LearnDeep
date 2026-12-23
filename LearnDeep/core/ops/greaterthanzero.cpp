@@ -34,14 +34,14 @@ void Opsgreaterthanzero::compute() {
       dev};
   tf::dispatch::run_greater_than_zero(this->inputs[0], this->output, ctx);
 }
-void Opsgreaterthanzero::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsgreaterthanzero::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opsgreaterthanzero::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsgreaterthanzero::initializeoutput(TensorBase *output) {
   this->output = output;
 
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opsgreaterthanzero::printinputs() {
@@ -58,8 +58,8 @@ void Opsgreaterthanzero::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *Opsgreaterthanzero::getOutgoingGradientTensor(
-    Tensor<std::float64_t> *gradient_input) {
+TensorBase *Opsgreaterthanzero::getOutgoingGradientTensor(
+    TensorBase *gradient_input) {
   if (inputs[0] == gradient_input)
     return outgoing_gradient;
   else {

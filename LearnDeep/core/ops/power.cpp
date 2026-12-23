@@ -24,15 +24,15 @@ Opspower::~Opspower() {}
 void Opspower::compute() {
   const unsigned exponent = this->param_or<unsigned>(tf::ops::parameter::exponent, 0u);
   if (exponent == 0)
-    output->initData(1);
+    output->initDataScalar(1);
   else {
     unsigned n_elements = 1;
     for (unsigned i = 0; i < inputs[0]->getNoOfDimensions(); i++) {
       n_elements *= inputs[0]->getDimensions()[i];
     }
 
-    const std::float64_t *input_data = inputs[0]->getData();
-    std::float64_t *output_data = output->getData();
+    const std::float64_t *input_data = float64_data(inputs[0]);
+    std::float64_t *output_data = float64_data(output);
 
 #pragma omp parallel for
     for (unsigned i = 0; i < n_elements; i++) {
@@ -59,20 +59,20 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  Tensor<std::float64_t> *tensor_ptr[2];
-  Tensor<std::float64_t> **intermediate_gradients;
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  TensorBase **intermediate_gradients;
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
 
     // graph setup for  x' = sum ( z' * d/dx )
-    Tensor<std::float64_t> *intermediate_gradient_sum;
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    TensorBase *intermediate_gradient_sum;
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
 
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -88,8 +88,8 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -97,16 +97,16 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
-  Tensor<std::float64_t> *temp_grad_tensors[2];
+  TensorBase *temp_grad_tensors[2];
 
   // initializing temp variables for grad calculation
-  temp_grad_tensors[0] = new Tensor<std::float64_t>(*inputs[0]);
-  temp_grad_tensors[1] = new Tensor<std::float64_t>(*inputs[0]);
-  temp_grad_tensors[1]->initData(1.0);
+  temp_grad_tensors[0] = make_float64_copy(inputs[0]);
+  temp_grad_tensors[1] = make_float64_copy(inputs[0]);
+  temp_grad_tensors[1]->initDataScalar(1.0);
 
   // graph setup for calculating derivation temp_grad_tensorsf power
   // operations graph setup for x ^ (n-1)
@@ -158,21 +158,21 @@ void Opspower::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(tensor_ptr[1], ops_mul);
 
   // output initialization
-  this->outgoing_gradients[0] = new Tensor<std::float64_t>(*this->inputs[0]);
+  this->outgoing_gradients[0] = make_float64_copy(this->inputs[0]);
   ops_mul->initializeoutput(this->outgoing_gradients[0]);
   gradient_graph->addGradientNode(this->outgoing_gradients[0]);
   gradient_graph->addGradientEdge(ops_mul, this->outgoing_gradients[0]);
   // End of d/dx[i] * z'
 }
 
-void Opspower::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opspower::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opspower::initializeoutput(Tensor<std::float64_t> *output) {
+void Opspower::initializeoutput(TensorBase *output) {
   this->output = output;
 
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opspower::printinputs() {
@@ -189,8 +189,8 @@ void Opspower::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opspower::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opspower::getOutgoingGradientTensor(TensorBase *gradient_input) {
   if (inputs[0] == gradient_input)
     return outgoing_gradients[0];
   else {
@@ -199,9 +199,9 @@ Opspower::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
   }
 }
 
-std::vector<Tensor<std::float64_t> *>
+std::vector<TensorBase *>
 Opspower::getAllOutgoingGradientTensors() {
-  std::vector<Tensor<std ::float64_t> *> gradient_tensors;
+  std::vector<TensorBase *> gradient_tensors;
   gradient_tensors.push_back(outgoing_gradients[0]);
   return gradient_tensors;
 }

@@ -31,15 +31,14 @@ public:
 
   void graph_compute_gradeint() { graph->computeGradient(); }
 
-  Tensor<std::float64_t> *
-  graph_get_gradient(Tensor<std::float64_t> *input_tensor) {
+  TensorBase *graph_get_gradient(TensorBase *input_tensor) {
     return graph->getGradientTensor(input_tensor);
   }
 
   void graph_initialize_gradient() { graph->createGradientGraph(); }
 
-  void inject_gradient(Tensor<std::float64_t> *gradient_for,
-                       Tensor<std::float64_t> *injection_gradient) {
+  void inject_gradient(TensorBase *gradient_for,
+                       TensorBase *injection_gradient) {
     graph->injectGradient(gradient_for, injection_gradient);
   }
 
