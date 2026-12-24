@@ -763,8 +763,76 @@ checklists above; it does not mark the remaining migration as complete.
     allocation and gradient support declared explicitly per operation and
     dtype.
 
-**Merge gate:** do not merge while the CUDA regression remains unresolved or
+**Merge gate (original checkpoint):** do not merge while the CUDA regression remains unresolved or
 while typed access can reinterpret a non-float64 tensor as `Tensor<double>`.
+The 2026-12-24 checkpoint below adds ownership-safe adoption, copy-assignment
+bookkeeping, and wrapper/storage dtype validation as further merge gates.
+
+
+------------------------------------------------------------------------
+
+## Review checkpoint --- PR #37 ownership and wrapper invariants (2026-12-24)
+
+This checkpoint records three blocking findings from review of the latest PR
+head `9079209`. These findings are limited to `tf::tensor` ownership and the
+runtime-dtype invariant; the broader Ops/kernel migration remains separate
+work and is not a prerequisite for addressing these issues.
+
+### Required fixes before merge
+
+1.  [x] **Do not delete storage owned by another wrapper during adoption.**
+    All pointer replacement now flows through `setPtr()`, which deletes the
+    previous storage only when `tensor_nodes` identifies this wrapper as its
+    owner; non-owning aliases detach without deleting shared storage or
+    disturbing the owner's registration. `adopt_storage()` also avoids
+    deleting storage when re-adopting the same pointer.
+
+2.  [x] **Preserve ownership bookkeeping during copy assignment.**
+    `tf::tensor::operator=(const tensor&)` validates the source, releases
+    destination-owned storage via the ownership map (removing its stale
+    `tensor_nodes` entry while keeping the sparing tombstone), then establishes
+    the non-owning alias. Pointer-equivalent and self-assignment preserve the
+    existing owner registration; move assignment uses the same release path.
+
+3.  [x] **Validate runtime dtype whenever external storage enters a wrapper.**
+    `validate_storage_dtype()` checks `TensorBase::dtypeDescriptor()` and
+    `getDataType()` against the wrapper's declared `DataType` before any
+    ownership state changes. Applied in the `tensor(DataType, const TensorBase*)`
+    constructor, `adopt_storage()`, `assign_ptr(void*)`, `setPtr()`, and copy
+    assignment; mismatches throw `std::invalid_argument`.
+
+### Regression tests required
+
+-   [x] `MathTest.NonOwningAliasRebindingPreservesOwnerStorage`: rebinding a
+        non-owning alias via `tf_create()`/`assign_ptr()` does not delete or
+        invalidate the original owner's storage; both wrappers destroy cleanly.
+-   [x] `MathTest.CopyAssignmentReleasesOwnedDestinationStorage`: copy-assigning
+        over an owning destination removes its stale ownership-map entry and
+        keeps the source owner's registration intact.
+-   [x] `MathTest.CopyAssignmentOwnerAndAliasSemantics`: owner-to-owner,
+        alias-to-owner, and owner-from-own-alias assignments preserve
+        non-owning copy semantics and correct owner registration.
+-   [x] `MathTest.WrapperRejectsStorageDtypeMismatchOnAllAdoptionPaths`:
+        mismatched wrapper/storage dtype is rejected before adoption.
+-   [x] The same test covers all public pointer-adoption paths, including
+        `assign_ptr()` and `setPtr()`, without disturbing existing ownership.
+
+### Clarification to earlier phase status
+
+The checks in Phases 3 and 4 establish that `Tensor<T>` constructors validate
+`T` against their own runtime descriptor and that the compatibility `getPtr()`
+checks the wrapper's declared dtype. The fixes and tests above now also cover
+wrapper dtype validation, alias rebinding, and copy-assignment ownership for
+every `TensorBase*` entering a `tf::tensor` wrapper, so the corresponding phase
+exit criteria are no longer provisional.
+
+### Updated merge gate
+
+All three required fixes and their regression tests are implemented locally.
+CUDA CI must still be green on this head before merge; local non-benchmark
+suites pass 183/183 under `DL_KERNEL=CUDA`, `AVX2`, and `CPU`, and valgrind
+reports zero errors/leaks on the new ownership tests.
+
 
 ------------------------------------------------------------------------
 

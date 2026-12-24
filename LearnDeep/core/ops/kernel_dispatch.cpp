@@ -306,43 +306,15 @@ void kernels::binary_kernel<kernels::div_op, std::float64_t>::run(
     return;
   }
 
-  const KernelType kernel = get_global_kernel();
-  switch (kernel) {
-  case KernelType::GPU:
-    std::cerr << "GPU kernel requires cuda device in dispatch key\n";
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                   ctx.dimB, ctx.isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                          ctx.isBroadCast);
-    break;
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3] = {reinterpret_cast<double *>(ptr[0]),
-                        reinterpret_cast<double *>(ptr[1]),
-                        reinterpret_cast<double *>(ptr[2])};
-    gpu::gpu_div_broadcast_f64(d_arr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                               ctx.isBroadCast);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
-                                   ctx.dimB, ctx.isBroadCast);
-    } else {
-      cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
-                            ctx.isBroadCast);
-    }
-#endif
-  break;
-  }
+  run_cpu_f64(
+      [&] {
+        avx2::avx2_div_broadcast_f64(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB,
+                                     ctx.dimB, ctx.isBroadCast);
+      },
+      [&] {
+        cpu::__mdiv_broadcast(ptr, ctx.nDimA, ctx.dimA, ctx.nDimB, ctx.dimB,
+                              ctx.isBroadCast);
+      });
 }
 
 void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
@@ -358,26 +330,8 @@ void kernels::unary_kernel<kernels::relu_op, std::float64_t>::run(
     return;
   }
 
-  const KernelType kernel = get_global_kernel();
-  switch (kernel) {
-  case KernelType::GPU:
-    std::cerr << "GPU kernel requires cuda device in dispatch key\n";
-  case KernelType::AVX2:
-    if (!__builtin_cpu_supports("avx2"))
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    avx2::avx2_relu_f64(ptr, ctx.nDim, ctx.dims);
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mrelu(ptr, ctx.nDim, ctx.dims);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2"))
-      avx2::avx2_relu_f64(ptr, ctx.nDim, ctx.dims);
-    else
-      cpu::__mrelu(ptr, ctx.nDim, ctx.dims);
-    break;
-  }
+  run_cpu_f64([&] { avx2::avx2_relu_f64(ptr, ctx.nDim, ctx.dims); },
+              [&] { cpu::__mrelu(ptr, ctx.nDim, ctx.dims); });
 }
 
 void kernels::unary_kernel<kernels::greater_than_zero_op, std::float64_t>::run(

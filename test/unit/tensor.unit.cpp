@@ -155,3 +155,125 @@ TEST_F(MathTest, GetPtrIsCheckedAgainstRuntimeDType) {
     }
   }
 }
+
+TEST_F(MathTest, NonOwningAliasRebindingPreservesOwnerStorage) {
+  tf::tensor owner;
+  owner.tf_create(tf_float64, 2, 2);
+  std::float64_t values[] = {1, 2, 3, 4};
+  owner.tensor_of(values);
+  TensorBase *owned = owner.base_ptr();
+  ASSERT_NE(owned, nullptr);
+  ASSERT_EQ(tf::tensor_nodes.at(owned), &owner);
+
+  tf::tensor alias = owner;
+  ASSERT_EQ(alias.base_ptr(), owned);
+
+  // Rebinding the alias via adopt_storage() must detach, not delete the owner's
+  // storage even though tensor_nodes identifies owner as its owner.
+  alias.tf_create(tf_float64, 2, 2);
+  TensorBase *alias_storage = alias.base_ptr();
+  ASSERT_NE(alias_storage, nullptr);
+  EXPECT_NE(alias_storage, owned);
+  EXPECT_EQ(tf::tensor_nodes.at(owned), &owner);
+  EXPECT_EQ(tf::tensor_nodes.at(alias_storage), &alias);
+  EXPECT_DOUBLE_EQ(owner.getData()[0], 1.0);
+  EXPECT_DOUBLE_EQ(owner.getData()[3], 4.0);
+
+  // assign_ptr() on a non-owning alias also detaches without deleting owner.
+  unsigned dims[2] = {2, 2};
+  Tensor<std::float64_t> external(2, dims, DataType::tf_float64);
+  tf::tensor alias2 = owner;
+  alias2.assign_ptr(&external);
+  EXPECT_EQ(alias2.base_ptr(), &external);
+  EXPECT_EQ(tf::tensor_nodes.at(owned), &owner);
+  EXPECT_DOUBLE_EQ(owner.getData()[2], 3.0);
+  alias2.assign_ptr(nullptr);
+  EXPECT_EQ(alias2.base_ptr(), nullptr);
+  EXPECT_EQ(tf::tensor_nodes.at(owned), &owner);
+}
+
+TEST_F(MathTest, CopyAssignmentReleasesOwnedDestinationStorage) {
+  tf::tensor dst, src;
+  dst.tf_create(tf_float64, 2, 2);
+  src.tf_create(tf_float64, 2, 2);
+  TensorBase *old_storage = dst.base_ptr();
+  TensorBase *src_storage = src.base_ptr();
+  ASSERT_NE(old_storage, nullptr);
+  ASSERT_NE(src_storage, nullptr);
+  ASSERT_NE(old_storage, src_storage);
+  std::float64_t values[] = {10, 20, 30, 40};
+  src.tensor_of(values);
+
+  dst = src;
+  EXPECT_EQ(dst.base_ptr(), src_storage);
+  EXPECT_EQ(tf::tensor_nodes.find(old_storage), tf::tensor_nodes.end());
+  EXPECT_EQ(tf::tensor_to_be_spared.count(old_storage), 1u);
+  ASSERT_NE(tf::tensor_nodes.find(src_storage), tf::tensor_nodes.end());
+  EXPECT_EQ(tf::tensor_nodes.at(src_storage), &src);
+  EXPECT_DOUBLE_EQ(dst.getData()[2], 30.0);
+
+  // A non-owning copy of dst must not delete src's storage when destroyed.
+  { tf::tensor alias = dst; }
+  EXPECT_EQ(tf::tensor_nodes.at(src_storage), &src);
+  EXPECT_DOUBLE_EQ(src.getData()[3], 40.0);
+}
+
+TEST_F(MathTest, CopyAssignmentOwnerAndAliasSemantics) {
+  tf::tensor owner, other_owner;
+  owner.tf_create(tf_float64, 2, 2);
+  other_owner.tf_create(tf_float64, 2, 2);
+  TensorBase *owner_storage = owner.base_ptr();
+  TensorBase *old_other_storage = other_owner.base_ptr();
+  std::float64_t values[] = {1, 2, 3, 4};
+  owner.tensor_of(values);
+
+  // Owner-to-owner: destination releases its own storage and becomes an alias.
+  other_owner = owner;
+  EXPECT_EQ(other_owner.base_ptr(), owner_storage);
+  EXPECT_EQ(tf::tensor_nodes.find(old_other_storage), tf::tensor_nodes.end());
+  EXPECT_EQ(tf::tensor_nodes.at(owner_storage), &owner);
+
+  // Alias-to-owner: destination again releases its own storage and stays alias.
+  tf::tensor alias = owner;
+  tf::tensor third_owner;
+  third_owner.tf_create(tf_float64, 2, 2);
+  TensorBase *old_third_storage = third_owner.base_ptr();
+  third_owner = alias;
+  EXPECT_EQ(third_owner.base_ptr(), owner_storage);
+  EXPECT_EQ(tf::tensor_nodes.find(old_third_storage), tf::tensor_nodes.end());
+  EXPECT_EQ(tf::tensor_nodes.at(owner_storage), &owner);
+
+  // Assigning an owner from its own alias keeps ownership and storage alive.
+  owner = alias;
+  EXPECT_EQ(owner.base_ptr(), owner_storage);
+  EXPECT_EQ(tf::tensor_nodes.at(owner_storage), &owner);
+  EXPECT_DOUBLE_EQ(owner.getData()[0], 1.0);
+}
+
+TEST_F(MathTest, WrapperRejectsStorageDtypeMismatchOnAllAdoptionPaths) {
+  unsigned dims[2] = {2, 2};
+  Tensor<std::float32_t> f32(2, dims, DataType::tf_float32);
+
+  EXPECT_THROW(tf::tensor bad(DataType::tf_float64, &f32),
+               std::invalid_argument);
+  EXPECT_EQ(tf::tensor_nodes.find(&f32), tf::tensor_nodes.end());
+
+  tf::tensor w;
+  w.tf_create(tf_float64, 2, 2);
+  TensorBase *original = w.base_ptr();
+  ASSERT_NE(original, nullptr);
+  ASSERT_EQ(tf::tensor_nodes.at(original), &w);
+
+  EXPECT_THROW(w.assign_ptr(&f32), std::invalid_argument);
+  EXPECT_THROW(w.setPtr(&f32), std::invalid_argument);
+  EXPECT_EQ(w.base_ptr(), original);
+  EXPECT_EQ(tf::tensor_nodes.at(original), &w);
+
+  // Matching dtype is adopted and owned by the wrapper.
+  auto *heap_f32 = new Tensor<std::float32_t>(2, dims, DataType::tf_float32);
+  tf::tensor matched(DataType::tf_float32, heap_f32);
+  EXPECT_EQ(matched.base_ptr(), heap_f32);
+  EXPECT_EQ(tf::tensor_nodes.at(heap_f32), &matched);
+  EXPECT_EQ(matched.getPtr(), nullptr);
+  ASSERT_NE(matched.data<std::float32_t>(), nullptr);
+}
