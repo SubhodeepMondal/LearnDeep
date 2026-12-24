@@ -48,18 +48,19 @@ namespace layer {
 class layer;
 } // namespace layer
 class tensor {
-  // mutable std::vector<Ops *> opsPtr;
-  Tensor<std::float64_t> *ptr{nullptr};
+  // Type-erased storage identity (KAN-44 phase 4). Public ownership and
+  // graph-sparing registries key on TensorBase* rather than a concrete dtype.
+  TensorBase *ptr{nullptr};
 
 public:
   bool activateGraphSession{false};
-  DataType dt_type;
+  DataType dt_type{DataType::tf_float64};
 
   // --- Default constructor
   tensor();
 
   // --- Overloaded constructor
-  tensor(DataType dt_type, const Tensor<std::float64_t> *ptr);
+  tensor(DataType dt_type, const TensorBase *ptr);
 
   // --- Destructor
   ~tensor();
@@ -108,6 +109,7 @@ public:
   unsigned getNoOfDimensions() const;
 
   const unsigned *getDimensions() const;
+  const unsigned *getStrides() const;
 
   unsigned getNoOfElem();
 
@@ -126,20 +128,53 @@ public:
 
   void gradient_required(bool is_grad_required);
 
+  // Compatibility adapter for existing float64 graph/ops code; returns nullptr
+  // when the runtime-typed storage holds a non-float64 dtype.
   Tensor<std::float64_t> *getPtr() const;
+  TensorBase *base_ptr() const { return ptr; }
 
-  const void setPtr(Tensor<std::float64_t> *ptr);
+  const void setPtr(TensorBase *ptr);
 
   // Deletes the tensor when this wrapper owns it and drops its ownership;
   // non-owning aliases only drop the pointer. A spare-set tombstone remains so
   // graphs that still reference the address do not delete it a second time.
   void release() noexcept;
 
-  std::float64_t *getData() const { return ptr->getData(); }
+  // Compatible typed accessor for float64 storage; nullptr on null or dtype
+  // mismatch (use data<T>() for runtime-checked typed access).
+  std::float64_t *getData() const {
+    return const_cast<tensor *>(this)->data<std::float64_t>();
+  }
+
+  // Runtime dtype inspection (KAN-44). Returns empty view for null tensors.
+  std::string_view dtype_name() const;
+  const tf::dtype::descriptor *dtype_descriptor() const;
+  TensorBase::storage_device device() const;
+
+  // Checked typed access. Returns nullptr when dtype does not match T or when
+  // tensor is null.
+  template <typename T> T *data() {
+    if constexpr (tf::dtype::SupportedDType<T>) {
+      if (!ptr || ptr->dtypeDescriptor().name != tf::dtype::name_of<T>())
+        return nullptr;
+      return static_cast<T *>(ptr->rawData());
+    } else {
+      return nullptr;
+    }
+  }
+  template <typename T> const T *data() const {
+    if constexpr (tf::dtype::SupportedDType<T>) {
+      if (!ptr || ptr->dtypeDescriptor().name != tf::dtype::name_of<T>())
+        return nullptr;
+      return static_cast<const T *>(ptr->rawData());
+    } else {
+      return nullptr;
+    }
+  }
 };
 
-extern std::unordered_map<Tensor<std::float64_t> *, tensor *> tensor_nodes;
-extern std::unordered_set<Tensor<std::float64_t> *> tensor_to_be_spared;
+extern std::unordered_map<TensorBase *, tensor *> tensor_nodes;
+extern std::unordered_set<TensorBase *> tensor_to_be_spared;
 
 // Diagnostic count of tensors deleted by release(); used by lifecycle tests.
 std::size_t released_tensor_count() noexcept;
@@ -164,6 +199,8 @@ public:
   ~graph_context();
 
   void run();
+
+  std::string_view graph_dtype_name() const;
 
   tensor get_gradient(tensor &a);
 

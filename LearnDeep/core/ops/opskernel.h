@@ -4,14 +4,65 @@
 // CPP header
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>
 #include <stdfloat>
+#include <string>
 #include <vector>
 
 // LearnDeep Library Headers
 #include <api/ops_api.h>
+#include <core/framework/NDynamicArray.h>
 #include <core/graph/graph_framework.hpp>
 
 template <typename T> class Tensor;
+
+// Legacy/forward ops inside libcore currently compute on float64 storage.
+// These helpers keep the type-erased TensorBase* boundary checked: non-float64
+// storage is rejected explicitly instead of being reinterpreted as double.
+inline std::float64_t *float64_data(TensorBase *t) {
+  if (!t)
+    throw std::invalid_argument("null tensor operand");
+  auto *ptr = t->dataAs<std::float64_t>();
+  if (!ptr)
+    throw std::runtime_error(
+        "float64 op requires dtype tf_float64, got '" +
+        std::string(t->dtypeDescriptor().name) + "'");
+  return ptr;
+}
+
+inline const std::float64_t *float64_data(const TensorBase *t) {
+  if (!t)
+    throw std::invalid_argument("null tensor operand");
+  auto *ptr = t->dataAs<std::float64_t>();
+  if (!ptr)
+    throw std::runtime_error(
+        "float64 op requires dtype tf_float64, got '" +
+        std::string(t->dtypeDescriptor().name) + "'");
+  return ptr;
+}
+
+inline TensorBase *make_float64_storage() {
+  return new Tensor<std::float64_t>();
+}
+
+inline TensorBase *make_float64_like(const TensorBase *like) {
+  if (!like)
+    throw std::invalid_argument("null tensor operand");
+  return new Tensor<std::float64_t>(like->getNoOfDimensions(),
+                                   like->getDimensions(),
+                                   DataType::tf_float64);
+}
+
+inline TensorBase *make_float64_copy(const TensorBase *like) {
+  TensorBase *copy = make_float64_like(like);
+  try {
+    copy->copyFrom(like);
+  } catch (...) {
+    delete copy;
+    throw;
+  }
+  return copy;
+}
 
 typedef enum function_names {
   matrix_multiplication,
@@ -30,14 +81,14 @@ class Opsmul : public Ops {
   std::vector<unsigned> broadCastAxies;
   std::vector<unsigned> broadCastDimensionSizes;
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  Tensor<std::float64_t> *outgoing_gradients[2];
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  TensorBase *outgoing_gradients[2];
   // void recursive_iterator(unsigned index, unsigned *dimension_arr,
   //                         std::string function_name, unsigned *ui_arr,
   //                         std::float64_t *dl_arr,
-  //                         Tensor<std::float64_t> *misc_arr);
+  //                         TensorBase *misc_arr);
 
   void kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                        const unsigned *dimA, const unsigned nDimB,
@@ -46,30 +97,31 @@ class Opsmul : public Ops {
 public:
   Opsmul() : isPreInitializationDone(false), isBroadCast(false) {}
   ~Opsmul() {}
+  std::string_view operation_name() const override { return tf::ops::type::mul; }
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) override {
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *tensor) override {
     return incoming_gradient;
   }
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
 
-  void initializeinputs(Tensor<std::float64_t> **inputs);
+  void initializeinputs(TensorBase **inputs);
 
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
   void printinputs();
 
@@ -83,10 +135,10 @@ class Opsadd : public Ops {
   std::vector<unsigned> broadCastAxies;
   std::vector<unsigned> broadCastDimensionSizes;
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  std::vector<Tensor<std::float64_t> *> outgoing_gradients;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  std::vector<TensorBase *> outgoing_gradients;
 
   void kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                        const unsigned *dimA, const unsigned nDimB,
@@ -96,28 +148,29 @@ public:
   Opsadd() : isPreInitializationDone(false), isBroadCast(false){};
 
   ~Opsadd() {}
+  std::string_view operation_name() const override { return tf::ops::type::add; }
 
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) override;
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *tensor) override;
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   };
-  void initializeinputs(Tensor<std::float64_t> **inputs);
+  void initializeinputs(TensorBase **inputs);
 
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
   unsigned getnoofinputs() { return 2; }
 
@@ -131,14 +184,14 @@ class Opsdiv : public Ops {
   std::vector<unsigned> broadCastAxies;
   std::vector<unsigned> broadCastDimensionSizes;
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  Tensor<std::float64_t> *outgoing_gradients[2];
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  TensorBase *outgoing_gradients[2];
   // void recursive_iterator(unsigned index, unsigned *dimension_arr,
   //                         std::string function_name, unsigned *ui_arr,
   //                         std::float64_t *dl_arr,
-  //                         Tensor<std::float64_t> *misc_arr);
+  //                         TensorBase *misc_arr);
 
   void kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                        const unsigned *dimA, const unsigned nDimB,
@@ -147,30 +200,31 @@ class Opsdiv : public Ops {
 public:
   Opsdiv() : isPreInitializationDone(false), isBroadCast(false) {}
   ~Opsdiv() {}
+  std::string_view operation_name() const override { return tf::ops::type::div; }
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) override {
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *tensor) override {
     return incoming_gradient;
   }
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
 
-  void initializeinputs(Tensor<std::float64_t> **inputs);
+  void initializeinputs(TensorBase **inputs);
 
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
   void printinputs();
 
@@ -178,10 +232,10 @@ public:
 };
 
 class Opslog : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  std::vector<Tensor<std::float64_t> *> outgoing_gradients;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  std::vector<TensorBase *> outgoing_gradients;
 
   void kernel_dispatch(std::float64_t **, unsigned *);
 
@@ -191,17 +245,17 @@ public:
   void compute();
 
   void addGradGraph(Graph *gradient_graph);
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
@@ -210,12 +264,12 @@ public:
 class Opsmatmul : public Ops {
   unsigned no_of_inputs;
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  Tensor<std::float64_t> *outgoing_gradients[2];
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  TensorBase *outgoing_gradients[2];
   void recursive_iterator(unsigned index, unsigned *, std::string, unsigned *,
-                          std::float64_t *, Tensor<std::float64_t> *);
+                          std::float64_t *, TensorBase *);
   void kernel_dispatch(std::float64_t **, unsigned *);
 
 public:
@@ -227,21 +281,21 @@ public:
 
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
 
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
-  void initializeinputs(Tensor<std::float64_t> **);
+  void initializeinputs(TensorBase **);
 
   unsigned getnoofinputs() { return no_of_inputs; }
 
@@ -254,11 +308,11 @@ public:
 
 class Opspower : public Ops {
 
-  std::vector<Tensor<std::float64_t> *> inputs; // inputs for the op
-  Tensor<std::float64_t> *output;               // output for the op
-  Tensor<std::float64_t>
+  std::vector<TensorBase *> inputs; // inputs for the op
+  TensorBase *output;               // output for the op
+  TensorBase
       *incoming_gradient; // z' incoming gradient from next ops
-  Tensor<std::float64_t>
+  TensorBase
       *outgoing_gradients[1]; // d/dx * z' outgoing gradient for previous ops
 
   void kernel_dispatch(std::float64_t **ptr, const unsigned *nDimA,
@@ -275,25 +329,25 @@ public:
 
   void computeGrad();
 
-  void initializeinputs(Tensor<std::float64_t> **inputs);
+  void initializeinputs(TensorBase **inputs);
 
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
   unsigned getnoofinputs() { return 1; }
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) override {
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *tensor) override {
     return incoming_gradient;
   }
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors();
+  std::vector<TensorBase *> getAllOutgoingGradientTensors();
 
   void printinputs();
 
@@ -306,10 +360,10 @@ class Opsreducesum : public Ops {
   unsigned *arr{nullptr};
   std::float64_t *temp_input{nullptr};
   std::float64_t *temp_output{nullptr};
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  std::vector<Tensor<std::float64_t> *> outgoing_gradients;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  std::vector<TensorBase *> outgoing_gradients;
 
 public:
   Opsreducesum() = default;
@@ -320,17 +374,17 @@ public:
 
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
@@ -339,14 +393,14 @@ public:
 
 class Opsscale : public Ops {
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  Tensor<std::float64_t> *outgoing_gradients[1];
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  TensorBase *outgoing_gradients[1];
   void recursive_iterator(unsigned index, unsigned *dimension_arr,
                           std::string function_name, unsigned *ui_arr,
                           std::float64_t *dl_arr,
-                          Tensor<std::float64_t> *misc_arr);
+                          TensorBase *misc_arr);
   void kernel_dispatch(std::float64_t **, unsigned *);
 
 public:
@@ -357,22 +411,22 @@ public:
 
   void addGradGraph(Graph *gradient_graph) override;
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) override;
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input) override;
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *gradient_input) override {
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *gradient_input) override {
     return incoming_gradient;
   }
 
-  std::vector<Tensor<std::float64_t> *>
+  std::vector<TensorBase *>
   getAllOutgoingGradientTensors() override;
-  void initializeinputs(Tensor<std::float64_t> **inputs) override;
-  void initializeoutput(Tensor<std::float64_t> *outputs) override;
+  void initializeinputs(TensorBase **inputs) override;
+  void initializeoutput(TensorBase *outputs) override;
 
-  std::vector<Tensor<std::float64_t> *> getinputs() override { return inputs; }
+  std::vector<TensorBase *> getinputs() override { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() override { return output; }
+  TensorBase *getoutput() override { return output; }
 
   void printinputs() override;
 
@@ -380,13 +434,13 @@ public:
 };
 
 class Opssqrt : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *outgoing_gradient;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *outgoing_gradient;
   void recursive_iterator(unsigned index, unsigned *dimension_arr,
                           std::string function_name, unsigned *ui_arr,
                           std::float64_t *dl_arr,
-                          Tensor<std::float64_t> *misc_arr);
+                          TensorBase *misc_arr);
 
   void kernel_dispatch(std::float64_t **, unsigned *);
 
@@ -396,18 +450,18 @@ public:
   void compute();
 
   void addGradGraph(Graph *gradient_graph) {}
-  Tensor<std::float64_t> *getOutgoingGradientTensor() {
+  TensorBase *getOutgoingGradientTensor() {
     return outgoing_gradient;
   }
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
@@ -420,10 +474,10 @@ class Opssub : public Ops {
   std::vector<unsigned> broadCastAxies;
   std::vector<unsigned> broadCastDimensionSizes;
 
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  std::vector<Tensor<std::float64_t> *> outgoing_gradients;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  std::vector<TensorBase *> outgoing_gradients;
 
   void kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                        const unsigned *dimA, const unsigned nDimB,
@@ -432,24 +486,25 @@ class Opssub : public Ops {
 public:
   Opssub() = default;
   ~Opssub() {}
+  std::string_view operation_name() const override { return tf::ops::type::sub; }
   void compute();
   void addGradGraph(Graph *gradient_graph);
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *tensor) override;
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *tensor) override;
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
 
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
+  std::vector<TensorBase *> getinputs() { return inputs; }
 
-  Tensor<std::float64_t> *getoutput() { return output; }
+  TensorBase *getoutput() { return output; }
 
   unsigned getnoofinputs() { return 2; }
 
@@ -458,45 +513,48 @@ public:
 };
 
 class Opsrelu : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  Tensor<std::float64_t> *outgoing_gradients[1];
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  TensorBase *outgoing_gradients[1];
 
   void kernel_dispatch(std::float64_t **, unsigned const, unsigned const *);
 
 public:
   Opsrelu() = default;
   ~Opsrelu() {}
+  std::string_view operation_name() const override {
+    return tf::ops::type::relu;
+  }
   void compute();
   void addGradGraph(Graph *gradient_graph);
 
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *gradient_input) override {
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *gradient_input) override {
     return incoming_gradient;
   }
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors();
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  std::vector<TensorBase *> getAllOutgoingGradientTensors();
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
 };
 
 class Opssigmoid : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *outgoing_gradient;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *outgoing_gradient;
   void recursive_iterator(unsigned index, unsigned *dimension_arr,
                           std::string function_name, unsigned *ui_arr,
                           std::float64_t *dl_arr,
-                          Tensor<std::float64_t> *misc_arr);
+                          TensorBase *misc_arr);
 
   void kernel_dispatch(std::float64_t **, unsigned *);
 
@@ -505,28 +563,28 @@ public:
   ~Opssigmoid() {}
   void compute();
   void addGradGraph(Graph *gradient_graph) {}
-  Tensor<std::float64_t> *getOutgoingGradientTensor() {
+  TensorBase *getOutgoingGradientTensor() {
     return outgoing_gradient;
   }
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
 };
 
 class Opssoftmax : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *incoming_gradient;
-  std::vector<Tensor<std::float64_t> *> outgoing_gradients;
+  std::vector<TensorBase *> inputs;
+  TensorBase *output;
+  TensorBase *incoming_gradient;
+  std::vector<TensorBase *> outgoing_gradients;
 
   void kernel_dispatch(std::float64_t *const *const ptr, unsigned const axis,
                        unsigned const axis_len, unsigned const inner_stride,
@@ -537,33 +595,33 @@ public:
   ~Opssoftmax() {}
   void compute();
   void addGradGraph(Graph *gradient_graph);
-  Tensor<std::float64_t> *
-  getIncomingGradientTensor(Tensor<std::float64_t> *gradient_input);
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getIncomingGradientTensor(TensorBase *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
 };
 
 class Opstranspose : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
+  std::vector<TensorBase *> inputs;
   unsigned no_of_inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *outgoing_gradient;
+  TensorBase *output;
+  TensorBase *outgoing_gradient;
   void recursive_iterator(unsigned index, unsigned *dimension_arr,
                           std::string function_name, unsigned *ui_arr,
                           std::float64_t *dl_arr,
-                          Tensor<std::float64_t> *misc_arr);
+                          TensorBase *misc_arr);
 
   void kernel_dispatch(std::float64_t **, unsigned *);
 
@@ -572,27 +630,27 @@ public:
   ~Opstranspose() {}
   void compute();
   void addGradGraph(Graph *gradient_graph) {}
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();
 };
 
 class Opsgreaterthanzero : public Ops {
-  std::vector<Tensor<std::float64_t> *> inputs;
+  std::vector<TensorBase *> inputs;
   unsigned no_of_inputs;
-  Tensor<std::float64_t> *output;
-  Tensor<std::float64_t> *outgoing_gradient;
+  TensorBase *output;
+  TensorBase *outgoing_gradient;
 
   void kernel_dispatch(std::float64_t **, const unsigned nDim,
                        unsigned const *);
@@ -600,19 +658,22 @@ class Opsgreaterthanzero : public Ops {
 public:
   Opsgreaterthanzero() = default;
   ~Opsgreaterthanzero() {}
+  std::string_view operation_name() const override {
+    return tf::ops::type::greater_than_zero;
+  }
   void compute();
   void addGradGraph(Graph *gradient_graph) {}
-  Tensor<std::float64_t> *
-  getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input);
+  TensorBase *
+  getOutgoingGradientTensor(TensorBase *gradient_input);
 
-  std::vector<Tensor<std::float64_t> *> getAllOutgoingGradientTensors() {
-    std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> getAllOutgoingGradientTensors() {
+    std::vector<TensorBase *> grads;
     return grads;
   }
-  void initializeinputs(Tensor<std::float64_t> **inputs);
-  void initializeoutput(Tensor<std::float64_t> *output);
-  std::vector<Tensor<std::float64_t> *> getinputs() { return inputs; }
-  Tensor<std::float64_t> *getoutput() { return output; }
+  void initializeinputs(TensorBase **inputs);
+  void initializeoutput(TensorBase *output);
+  std::vector<TensorBase *> getinputs() { return inputs; }
+  TensorBase *getoutput() { return output; }
   unsigned getnoofinputs() { return 1; }
   void printinputs();
   void printoutput();

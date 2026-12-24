@@ -9,6 +9,7 @@
 #include <core/LAS/avx2_micro_kernels.h>
 #include <core/ops/opskernel.h>
 
+#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "broadcast_validation.hpp"
 
@@ -46,9 +47,9 @@ void Opsdiv::compute() {
   }
 
   std::float64_t *ptr[3];
-  ptr[0] = inputs[0]->getData();
-  ptr[1] = inputs[1]->getData();
-  ptr[2] = output->getData();
+  ptr[0] = float64_data(inputs[0]);
+  ptr[1] = float64_data(inputs[1]);
+  ptr[2] = float64_data(output);
 
   /* kernel dispatch*/
   this->kernel_dispatch(ptr, inputs[0]->getNoOfDimensions(),
@@ -69,18 +70,18 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  Tensor<std::float64_t> *tensor_ptr[2];
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
       tensor_ptr[1] = inc_grad_tensor;
@@ -95,8 +96,8 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -104,8 +105,8 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   for (unsigned i = 0; i < 2; i++) {
@@ -128,7 +129,7 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
     gradient_graph->addGradientEdge(tensor_ptr[1], ops_mul);
 
     // output initialization
-    this->outgoing_gradients[i] = new Tensor<std::float64_t>(*this->inputs[i]);
+    this->outgoing_gradients[i] = make_float64_copy(this->inputs[i]);
     ops_mul->initializeoutput(this->outgoing_gradients[i]);
     gradient_graph->addGradientNode(this->outgoing_gradients[i]);
     gradient_graph->addGradientEdge(ops_mul, this->outgoing_gradients[i]);
@@ -136,19 +137,19 @@ void Opsdiv::addGradGraph(Graph *gradient_graph) {
   }
 }
 
-void Opsdiv::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsdiv::initializeinputs(TensorBase **inputs) {
   validate_elementwise_operands(inputs);
   unsigned i;
-  // this->inputs = new Tensor<std::float64_t> *[this->no_of_inputs];
+  // this->inputs = new TensorBase *[this->no_of_inputs];
 
   for (i = 0; i < 2; i++) {
     this->inputs.push_back(inputs[i]);
   }
 }
 
-void Opsdiv::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsdiv::initializeoutput(TensorBase *output) {
   this->output = output;
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opsdiv::printinputs() {
@@ -165,8 +166,8 @@ void Opsdiv::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsdiv::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsdiv::getOutgoingGradientTensor(TensorBase *gradient_input) {
   int i, it;
   bool flag = false;
   for (i = 0; i < 2; i++)
@@ -188,57 +189,12 @@ Opsdiv::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
 void Opsdiv::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
-#endif
-
-  switch (kernel) {
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_div_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB, isBroadCast);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_div_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__mdiv_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    break;
-
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_div_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB, isBroadCast);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_div_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      cpu::__mdiv_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    }
-#endif
-  break;
-  }
+  (void)ptr;
+  const tf::dispatch::device dev =
+      (inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
+  tf::dispatch::run_div(inputs[0], inputs[1], output,
+                        tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
+                                                     isBroadCast, dev});
 }

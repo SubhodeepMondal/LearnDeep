@@ -17,7 +17,7 @@ REGISTER_OPS(tf::ops::type::scale,
 void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                   std::string function_name, unsigned *ui_arr,
                                   std::float64_t *dl_arr,
-                                  Tensor<std::float64_t> *misc_arr) {
+                                  TensorBase *misc_arr) {
   if (index < 2) {
     unsigned i, inpA_x, inpA_y, inpB_x, inpB_y, out_x, out_y;
     unsigned a_plane_size, b_plane_size, c_plane_size, a_index, b_index,
@@ -51,9 +51,9 @@ void Opsscale::recursive_iterator(unsigned index, unsigned *dimension_arr,
     a[0] = inpA_x;
     a[1] = inpA_y;
 
-    ptr[0] = inputs[0]->getData() + a_index;
+    ptr[0] = float64_data(inputs[0]) + a_index;
     ptr[1] = dl_arr;
-    ptr[2] = output->getData() + c_index;
+    ptr[2] = float64_data(output) + c_index;
 
     kernel_dispatch(ptr, a);
   } else {
@@ -89,18 +89,18 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  Tensor<std::float64_t> *tensor_ptr[2];
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -116,8 +116,8 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -125,8 +125,8 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   // graph setup for d/dx[i] * z'
@@ -144,20 +144,20 @@ void Opsscale::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(this->incoming_gradient, ops_scale);
 
   // output initialization
-  this->outgoing_gradients[0] = new Tensor<std::float64_t>(*this->inputs[0]);
+  this->outgoing_gradients[0] = make_float64_copy(this->inputs[0]);
   ops_scale->initializeoutput(this->outgoing_gradients[0]);
   gradient_graph->addGradientNode(this->outgoing_gradients[0]);
   gradient_graph->addGradientEdge(ops_scale, this->outgoing_gradients[0]);
   // End of d/dx[i] * z'
 }
 
-void Opsscale::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsscale::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opsscale::initializeoutput(Tensor<std::float64_t> *outputs) {
+void Opsscale::initializeoutput(TensorBase *outputs) {
   this->output = outputs;
-  // *(this->output) = *(inputs[0]);
+  // this->output->copyFrom(inputs[0]);
   this->output->reshape(this->inputs[0]->getNoOfDimensions(),
                         this->inputs[0]->getDimensions());
 }
@@ -176,8 +176,8 @@ void Opsscale::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsscale::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsscale::getOutgoingGradientTensor(TensorBase *gradient_input) {
 
   if (this->inputs[0] == gradient_input) {
     // LOG(INFO) << "Requested gradint for the tensor found.\n";
@@ -187,9 +187,9 @@ Opsscale::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
     return NULL;
   }
 }
-std::vector<Tensor<std::float64_t> *>
+std::vector<TensorBase *>
 Opsscale::getAllOutgoingGradientTensors() {
-  std::vector<Tensor<std::float64_t> *> grads;
+  std::vector<TensorBase *> grads;
   grads.push_back(outgoing_gradients[0]);
   return grads;
 }

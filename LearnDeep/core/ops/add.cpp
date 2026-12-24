@@ -7,6 +7,7 @@
 
 // Library Headers
 #include "broadcast_validation.hpp"
+#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "opskernel.h"
 #include <core/LAS/CPULibrary.h>
@@ -28,18 +29,18 @@ void Opsadd::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
-  Tensor<std::float64_t> *tensor_ptr[2];
+  TensorBase *tensor_ptr[2];
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -55,8 +56,8 @@ void Opsadd::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -64,8 +65,8 @@ void Opsadd::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   if (!this->isBroadCast) {
@@ -78,7 +79,7 @@ void Opsadd::addGradGraph(Graph *gradient_graph) {
 
     // for second input we need to calculate broadcast dimentions and then do a
     // reduction sum then push the incoming gradient to previous layer.
-    Tensor<std::float64_t> *reduction_result = new Tensor<std::float64_t>();
+    TensorBase *reduction_result = make_float64_storage();
     tf::ops::config reduction_cfg;
     reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
                       this->broadCastAxies);
@@ -127,9 +128,9 @@ void Opsadd::compute() {
   }
 
   std::float64_t *ptr[3];
-  ptr[0] = inputs[0]->getData();
-  ptr[1] = inputs[1]->getData();
-  ptr[2] = output->getData();
+  ptr[0] = float64_data(inputs[0]);
+  ptr[1] = float64_data(inputs[1]);
+  ptr[2] = float64_data(output);
 
   /* kernel dispatch*/
   this->kernel_dispatch(ptr, inputs[0]->getNoOfDimensions(),
@@ -138,13 +139,13 @@ void Opsadd::compute() {
                         broadCastDimensionSizes.data(), isBroadCast);
 }
 
-void Opsadd::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsadd::initializeinputs(TensorBase **inputs) {
   validate_elementwise_operands(inputs);
   this->inputs.push_back(inputs[0]);
   this->inputs.push_back(inputs[1]);
 }
 
-void Opsadd::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsadd::initializeoutput(TensorBase *output) {
   this->output = output;
   bool flag = false;
   if (this->inputs[0]->getNoOfDimensions() ==
@@ -164,7 +165,7 @@ void Opsadd::initializeoutput(Tensor<std::float64_t> *output) {
     this->output->reshape(inputs[0]->getNoOfDimensions(),
                           inputs[0]->getDimensions());
 
-  // *(this->output) = *(inputs[0]);
+  // this->output->copyFrom(inputs[0]);
 }
 
 void Opsadd::printinputs() {
@@ -181,10 +182,10 @@ void Opsadd::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsadd::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsadd::getOutgoingGradientTensor(TensorBase *gradient_input) {
   auto it = std::find(inputs.begin(), inputs.end(), gradient_input);
-  Tensor<std::float64_t> *ptr = nullptr;
+  TensorBase *ptr = nullptr;
   if (inputs.end() != it) {
     int idx = std::distance(inputs.begin(), it);
     ptr = outgoing_gradients[idx];
@@ -192,68 +193,23 @@ Opsadd::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
   return ptr;
 }
 
-Tensor<std::float64_t> *
-Opsadd::getIncomingGradientTensor(Tensor<std::float64_t> *tensor) {
+TensorBase *
+Opsadd::getIncomingGradientTensor(TensorBase *tensor) {
   return incoming_gradient;
 }
 
 void Opsadd::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
-#endif
+  const tf::dispatch::device dev =
+      (inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
 
-  switch (kernel) {
-
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_add_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB,
-                                   isBroadCast);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_add_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__madd_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    break;
-
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_add_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB,
-                                   isBroadCast);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_add_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      cpu::__madd_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    }
-#endif
-  break;
-  }
+  // Runtime dtype-validated dispatch into the templated add kernel
+  // (explicit float64 specialization selects the optimized backend).
+  tf::dispatch::run_add(inputs[0], inputs[1], output,
+                        tf::dispatch::add_context{nDimA, dimA, nDimB, dimB,
+                                                  isBroadCast, dev},
+                        tf::ops::type::add);
 }

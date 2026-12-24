@@ -12,6 +12,7 @@
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
 #include <core/ops/opskernel.h>
+#include <core/ops/kernel_dispatch.hpp>
 
 REGISTER_OPS(tf::ops::type::greater_than_zero,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -19,21 +20,28 @@ REGISTER_OPS(tf::ops::type::greater_than_zero,
              });
 
 void Opsgreaterthanzero::compute() {
-  std::float64_t *ptr[2];
-  ptr[0] = this->inputs[0]->getData();
-  ptr[1] = this->output->getData();
-
-  this->kernel_dispatch(ptr, this->inputs[0]->getNoOfDimensions(),
-                        this->inputs[0]->getDimensions());
+  unsigned nElem = 1;
+  for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
+    nElem *= this->inputs[0]->getDimensions()[i];
+  const tf::dispatch::device dev =
+      (this->inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
+  tf::dispatch::unary_context ctx{
+      this->inputs[0]->getNoOfDimensions(),
+      this->inputs[0]->getDimensions(),
+      nElem,
+      dev};
+  tf::dispatch::run_greater_than_zero(this->inputs[0], this->output, ctx);
 }
-void Opsgreaterthanzero::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsgreaterthanzero::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opsgreaterthanzero::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsgreaterthanzero::initializeoutput(TensorBase *output) {
   this->output = output;
 
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opsgreaterthanzero::printinputs() {
@@ -50,8 +58,8 @@ void Opsgreaterthanzero::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *Opsgreaterthanzero::getOutgoingGradientTensor(
-    Tensor<std::float64_t> *gradient_input) {
+TensorBase *Opsgreaterthanzero::getOutgoingGradientTensor(
+    TensorBase *gradient_input) {
   if (inputs[0] == gradient_input)
     return outgoing_gradient;
   else {

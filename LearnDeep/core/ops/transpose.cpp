@@ -17,7 +17,7 @@ REGISTER_OPS(tf::ops::type::transpose,
 void Opstranspose::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                       std::string function_name,
                                       unsigned *ui_arr, std::float64_t *dl_arr,
-                                      Tensor<std::float64_t> *misc_arr) {
+                                      TensorBase *misc_arr) {
   if (index < 2) {
     unsigned i, inpA_x, inpA_y, inpB_x, inpB_y, out_x, out_y;
     unsigned a_plane_size, b_plane_size, c_plane_size, a_index, b_index,
@@ -51,9 +51,9 @@ void Opstranspose::recursive_iterator(unsigned index, unsigned *dimension_arr,
     a[0] = inpA_x;
     a[1] = inpA_y;
 
-    ptr[0] = inputs[0]->getData() + a_index;
+    ptr[0] = float64_data(inputs[0]) + a_index;
     // ptr[1] = dl_arr;
-    ptr[1] = output->getData() + c_index;
+    ptr[1] = float64_data(output) + c_index;
 
     kernel_dispatch(ptr, a);
   } else {
@@ -75,12 +75,12 @@ void Opstranspose::compute() {
   delete[] arr;
 }
 
-void Opstranspose::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opstranspose::initializeinputs(TensorBase **inputs) {
   this->no_of_inputs = 1;
   this->inputs.push_back(inputs[0]);
 }
 
-void Opstranspose::initializeoutput(Tensor<std::float64_t> *output) {
+void Opstranspose::initializeoutput(TensorBase *output) {
   this->output = output;
 
   std::vector<unsigned> dims(inputs[0]->getDimensions(),
@@ -108,8 +108,8 @@ void Opstranspose::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *Opstranspose::getOutgoingGradientTensor(
-    Tensor<std::float64_t> *gradient_input) {
+TensorBase *Opstranspose::getOutgoingGradientTensor(
+    TensorBase *gradient_input) {
   int i, it;
   bool flag = false;
   for (i = 0; i < 2; i++)
@@ -128,8 +128,8 @@ Tensor<std::float64_t> *Opstranspose::getOutgoingGradientTensor(
   }
 }
 
-// Tensor<std::float64_t> *
-// Opstranspose::getIncomingGradientTensor(Tensor<std::float64_t> *tensor) {
+// TensorBase *
+// Opstranspose::getIncomingGradientTensor(TensorBase *tensor) {
 //   return incoming_gradient;
 // }
 

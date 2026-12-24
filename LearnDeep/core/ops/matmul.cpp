@@ -24,7 +24,7 @@ Opsmatmul::~Opsmatmul() {
 void Opsmatmul::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                    std::string function_name, unsigned *ui_arr,
                                    std::float64_t *dl_arr,
-                                   Tensor<std::float64_t> *misc_arr) {
+                                   TensorBase *misc_arr) {
   if (index < 2) {
     unsigned i, inpA_x, inpA_y, inpB_x, inpB_y, out_x, out_y;
     unsigned a_plane_size, b_plane_size, c_plane_size, a_index, b_index,
@@ -71,9 +71,9 @@ void Opsmatmul::recursive_iterator(unsigned index, unsigned *dimension_arr,
     a[1] = inpB_y;
     a[2] = inpA_y;
 
-    ptr[0] = inputs[0]->getData() + a_index;
-    ptr[1] = inputs[1]->getData() + b_index;
-    ptr[2] = output->getData() + c_index;
+    ptr[0] = float64_data(inputs[0]) + a_index;
+    ptr[1] = float64_data(inputs[1]) + b_index;
+    ptr[2] = float64_data(output) + c_index;
 
     // cpu::__mmul(ptr, a);
     kernel_dispatch(ptr, a);
@@ -98,17 +98,17 @@ void Opsmatmul::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  Tensor<std::float64_t> *tensor_ptr[2];
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
       tensor_ptr[0] = intermediate_gradient_sum;
       tensor_ptr[1] = inc_grad_tensor;
 
@@ -122,8 +122,8 @@ void Opsmatmul::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -131,13 +131,13 @@ void Opsmatmul::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
-  Tensor<std::float64_t> *temp_trans_tensor;
+  TensorBase *temp_trans_tensor;
   for (unsigned i = 0; i < 2; i++) {
     temp_trans_tensor =
-        new Tensor<std::float64_t>(*this->inputs[(2 - i - 1) % 2]);
+        make_float64_copy(this->inputs[(2 - i - 1) % 2]);
     Ops *ops_transpose = new Opstranspose();
     tensor_ptr[0] = this->inputs[(2 - i - 1) % 2];
 
@@ -172,7 +172,7 @@ void Opsmatmul::addGradGraph(Graph *gradient_graph) {
     gradient_graph->addGradientEdge(tensor_ptr[1], ops_matmul);
 
     // output initilization
-    this->outgoing_gradients[i] = new Tensor<std::float64_t>(*this->inputs[i]);
+    this->outgoing_gradients[i] = make_float64_copy(this->inputs[i]);
     ops_matmul->initializeoutput(this->outgoing_gradients[i]);
     gradient_graph->addGradientNode(this->outgoing_gradients[i]);
     gradient_graph->addGradientEdge(ops_matmul, this->outgoing_gradients[i]);
@@ -191,18 +191,18 @@ void Opsmatmul::compute() {
   delete[] arr;
 }
 
-void Opsmatmul::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsmatmul::initializeinputs(TensorBase **inputs) {
   unsigned i;
   this->no_of_inputs = 2;
 
-  // this->inputs = new Tensor<std::float64_t> *[this->no_of_inputs];
+  // this->inputs = new TensorBase *[this->no_of_inputs];
 
   for (i = 0; i < this->no_of_inputs; i++) {
     this->inputs.push_back(inputs[i]);
   }
 }
 
-void Opsmatmul::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsmatmul::initializeoutput(TensorBase *output) {
   this->output = output;
 
   unsigned i, dim_x, dim_y, no_of_dimensions;
@@ -221,8 +221,7 @@ void Opsmatmul::initializeoutput(Tensor<std::float64_t> *output) {
   for (i = 2; i < no_of_dimensions; i++)
     output_dim[i] = inputs[0]->getDimensions()[i];
 
-  *(this->output) = Tensor<std::float64_t>(no_of_dimensions, output_dim,
-                                           inputs[0]->getType());
+  this->output->reshape(no_of_dimensions, output_dim);
   this->output->initRandData(-1, 5);
   delete[] output_dim;
 }
@@ -241,8 +240,8 @@ void Opsmatmul::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsmatmul::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsmatmul::getOutgoingGradientTensor(TensorBase *gradient_input) {
   int i, it;
   bool flag = false;
   for (i = 0; i < 2; i++)

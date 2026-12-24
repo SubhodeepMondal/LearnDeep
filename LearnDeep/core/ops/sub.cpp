@@ -3,6 +3,7 @@
 #endif
 
 // Library Headers
+#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "opskernel.h"
 #include <api/ops_api.h>
@@ -26,18 +27,18 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
-  Tensor<std::float64_t> *tensor_ptr[2];
+  TensorBase *tensor_ptr[2];
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -53,8 +54,8 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -62,8 +63,8 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   if (!this->isBroadCast) {
@@ -75,12 +76,12 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
     // for second input we need to calculate broadcast dimentions and then do a
     // reduction sum then push the incoming gradient to previous layer.
 
-    Tensor<std::float64_t> *tensor_negative_ones =
-        new Tensor<std::float64_t>(*this->inputs[1]);
-    tensor_negative_ones->initData(-1.0);
+    TensorBase *tensor_negative_ones =
+        make_float64_copy(this->inputs[1]);
+    tensor_negative_ones->initDataScalar(-1.0);
 
-    Tensor<std::float64_t> *negative_tensor_output =
-        new Tensor<std::float64_t>(*this->inputs[1]);
+    TensorBase *negative_tensor_output =
+        make_float64_copy(this->inputs[1]);
 
     tensor_ptr[0] = this->incoming_gradient;
     tensor_ptr[1] = tensor_negative_ones;
@@ -106,7 +107,7 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
 
     // for second input we need to calculate broadcast dimentions and then do a
     // reduction sum then push the incoming gradient to previous layer.
-    Tensor<std::float64_t> *reduction_result = new Tensor<std::float64_t>();
+    TensorBase *reduction_result = make_float64_storage();
     tf::ops::config reduction_cfg;
     reduction_cfg.set(std::string(tf::ops::parameter::reduction_dims),
                       this->broadCastAxies);
@@ -116,11 +117,11 @@ void Opssub::addGradGraph(Graph *gradient_graph) {
     opsreducesum->initializeinputs(&this->incoming_gradient);
     opsreducesum->initializeoutput(reduction_result);
 
-    Tensor<std::float64_t> *tensor_negative_ones =
-        new Tensor<std::float64_t>(*opsreducesum->getoutput());
-    tensor_negative_ones->initData(-1.0);
-    Tensor<std::float64_t> *tensor_multiple_result =
-        new Tensor<std::float64_t>();
+    TensorBase *tensor_negative_ones =
+        make_float64_copy(opsreducesum->getoutput());
+    tensor_negative_ones->initDataScalar(-1.0);
+    TensorBase *tensor_multiple_result =
+        make_float64_storage();
 
     Ops *opsmul = new Opsmul();
 
@@ -175,9 +176,9 @@ void Opssub::compute() {
   }
 
   std::float64_t *ptr[3];
-  ptr[0] = inputs[0]->getData();
-  ptr[1] = inputs[1]->getData();
-  ptr[2] = output->getData();
+  ptr[0] = float64_data(inputs[0]);
+  ptr[1] = float64_data(inputs[1]);
+  ptr[2] = float64_data(output);
 
   /* kernel dispatch*/
   this->kernel_dispatch(ptr, inputs[0]->getNoOfDimensions(),
@@ -186,16 +187,16 @@ void Opssub::compute() {
                         broadCastDimensionSizes.data(), isBroadCast);
 }
 
-void Opssub::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opssub::initializeinputs(TensorBase **inputs) {
   validate_elementwise_operands(inputs);
   this->inputs.push_back(inputs[0]);
   this->inputs.push_back(inputs[1]);
 }
 
-void Opssub::initializeoutput(Tensor<std::float64_t> *output) {
+void Opssub::initializeoutput(TensorBase *output) {
   this->output = output;
 
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opssub::printinputs() {
@@ -211,10 +212,10 @@ void Opssub::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opssub::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opssub::getOutgoingGradientTensor(TensorBase *gradient_input) {
   auto it = std::find(inputs.begin(), inputs.end(), gradient_input);
-  Tensor<std::float64_t> *ptr = nullptr;
+  TensorBase *ptr = nullptr;
   if (inputs.end() != it) {
     int idx = std::distance(inputs.begin(), it);
     ptr = outgoing_gradients[idx];
@@ -222,62 +223,19 @@ Opssub::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
   return ptr;
 }
 
-Tensor<std::float64_t> *
-Opssub::getIncomingGradientTensor(Tensor<std::float64_t> *tensor) {
+TensorBase *
+Opssub::getIncomingGradientTensor(TensorBase *tensor) {
   return incoming_gradient;
 }
 
 void Opssub::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  switch (kernel) {
-  case KernelType::GPU: {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_sub_broadcast_f64(d_arr, nDimA, dimA, nDimB, dimB,
-                                   isBroadCast);
-    break;
-  }
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_sub_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-  case KernelType::AUTO:
-  default: {
-    cpu::__msub_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    break;
-  }
-  }
-#else
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_sub_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__msub_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_sub_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    } else {
-      cpu::__msub_broadcast(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
-    }
-    break;
-  }
-#endif
+  const tf::dispatch::device dev =
+      (inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
+  tf::dispatch::run_sub(inputs[0], inputs[1], output,
+                        tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
+                                                     isBroadCast, dev});
 }

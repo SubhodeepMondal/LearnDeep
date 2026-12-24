@@ -18,9 +18,8 @@ typedef enum DataType {
   tf_uint32,
   tf_uint64,
   tf_bool,
+  tf_custom, // user-defined dtype; identity is its registered string name
 } DataType;
-
-#endif // _TENSORFLOW_CORE_FRAMEWORK_TYPE_
 
 template<DataType T>
 struct EnumToDataType;
@@ -81,3 +80,5 @@ template<>
 struct EnumToDataType<tf_uint64>{
   using type = uint64_t;
 };
+
+#endif // _TENSORFLOW_CORE_FRAMEWORK_TYPE_

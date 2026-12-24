@@ -8,6 +8,7 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include "kernel_dispatch.hpp"
 #include <api/ops_api.h>
 #include <core/LAS/CPULibrary.h>
 #include <core/LAS/avx2_micro_kernels.h>
@@ -18,29 +19,36 @@ REGISTER_OPS(tf::ops::type::relu,
              });
 
 void Opsrelu::compute() {
-  std::float64_t *ptr[2];
-  ptr[0] = this->inputs[0]->getData();
-  ptr[1] = this->output->getData();
-
-  this->kernel_dispatch(ptr, this->inputs[0]->getNoOfDimensions(),
-                        this->inputs[0]->getDimensions());
+  unsigned nElem = 1;
+  for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
+    nElem *= this->inputs[0]->getDimensions()[i];
+  const tf::dispatch::device dev =
+      (this->inputs[0]->getDataType() == DataType::tf_float64)
+          ? tf::dispatch::selected_device()
+          : tf::dispatch::device::cpu;
+  tf::dispatch::unary_context ctx{
+      this->inputs[0]->getNoOfDimensions(),
+      this->inputs[0]->getDimensions(),
+      nElem,
+      dev};
+  tf::dispatch::run_relu(this->inputs[0], this->output, ctx);
 }
 
 void Opsrelu::addGradGraph(Graph *gradient_graph) {
-  Tensor<std::float64_t> *tensor_ptr[2];
-  Tensor<std::float64_t> **intermediate_gradients;
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  TensorBase *tensor_ptr[2];
+  TensorBase **intermediate_gradients;
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
 
     // graph setup for  x' = sum ( z' * d/dx )
-    Tensor<std::float64_t> *intermediate_gradient_sum;
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    TensorBase *intermediate_gradient_sum;
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
 
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -56,8 +64,8 @@ void Opsrelu::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -65,14 +73,14 @@ void Opsrelu::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
-  Tensor<std::float64_t> *temp_grad_tensors[1];
+  TensorBase *temp_grad_tensors[1];
   // Finding d/dx[i] for relu operation
   //  f(x[i]) = greater_then_zero(x[i]) * incoming_grad
-  temp_grad_tensors[0] = new Tensor<std::float64_t>(*this->inputs[0]);
+  temp_grad_tensors[0] = make_float64_copy(this->inputs[0]);
   // end of Finding d/dx[i]
 
   Ops *ops_greater_than_zero = new Opsgreaterthanzero();
@@ -100,20 +108,20 @@ void Opsrelu::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(tensor_ptr[1], ops_mul);
 
   // output initialization
-  this->outgoing_gradients[0] = new Tensor<std::float64_t>(*this->inputs[0]);
+  this->outgoing_gradients[0] = make_float64_copy(this->inputs[0]);
   ops_mul->initializeoutput(this->outgoing_gradients[0]);
   gradient_graph->addGradientNode(this->outgoing_gradients[0]);
   gradient_graph->addGradientEdge(ops_mul, this->outgoing_gradients[0]);
   // End of d/dx[i] * z'
 }
 
-void Opsrelu::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsrelu::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opsrelu::initializeoutput(Tensor<std::float64_t> *outputs) {
+void Opsrelu::initializeoutput(TensorBase *outputs) {
   this->output = outputs;
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opsrelu::printinputs() {
@@ -130,8 +138,8 @@ void Opsrelu::printoutput() {
   std::cout << "\n";
 }
 
-Tensor<std::float64_t> *
-Opsrelu::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
+TensorBase *
+Opsrelu::getOutgoingGradientTensor(TensorBase *gradient_input) {
   if (inputs[0] == gradient_input)
     return outgoing_gradients[0];
   else {
@@ -140,8 +148,8 @@ Opsrelu::getOutgoingGradientTensor(Tensor<std::float64_t> *gradient_input) {
   }
 }
 
-std::vector<Tensor<std::float64_t> *> Opsrelu::getAllOutgoingGradientTensors() {
-  std::vector<Tensor<std ::float64_t> *> gradient_tensors;
+std::vector<TensorBase *> Opsrelu::getAllOutgoingGradientTensors() {
+  std::vector<TensorBase *> gradient_tensors;
   gradient_tensors.push_back(outgoing_gradients[0]);
   return gradient_tensors;
 }

@@ -20,6 +20,8 @@ set(COMBINED_RESORCES
     ops/sub.cpp
     ops/sqrt.cpp
     ops/transpose.cpp
+    ops/kernel_dispatch.cpp
+    ops/kernel_dispatch.hpp
     ops/kernelmanager.cpp
     ops/kernelmanager.h
     ops/ops_manager.hpp
@@ -38,6 +40,7 @@ set(COMBINED_RESORCES
     framework/log_config.hpp
     framework/NDynamicArray.h
     framework/NDynamicArray.cpp
+    framework/NDynamicArray.tpp
 
 
     LAS/CPULibrary.h

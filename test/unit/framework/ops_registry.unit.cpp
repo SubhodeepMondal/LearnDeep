@@ -15,27 +15,21 @@ public:
 
   void compute() override { computed_ = true; }
 
-  void initializeoutput(Tensor<std::float64_t> *output) override {
-    output_ = output;
-  }
+  void initializeoutput(TensorBase *output) override { output_ = output; }
 
-  void initializeinputs(Tensor<std::float64_t> **inputs) override {
-    input_ = inputs[0];
-  }
+  void initializeinputs(TensorBase **inputs) override { input_ = inputs[0]; }
 
-  Tensor<std::float64_t> *getoutput() override { return output_; }
+  TensorBase *getoutput() override { return output_; }
 
-  std::vector<Tensor<std::float64_t> *> getinputs() override {
-    return {input_};
-  }
+  std::vector<TensorBase *> getinputs() override { return {input_}; }
 
   const std::string &tag() const { return tag_; }
   bool computed() const { return computed_; }
 
 private:
   std::string tag_;
-  Tensor<std::float64_t> *input_{nullptr};
-  Tensor<std::float64_t> *output_{nullptr};
+  TensorBase *input_{nullptr};
+  TensorBase *output_{nullptr};
   bool computed_{false};
 };
 
@@ -99,7 +93,7 @@ TEST(OpsRegistryTest, BuiltInOpReadsSemanticConfig) {
   std::float64_t values[2] = {1.5, -2.0};
   input.initData(values);
 
-  Tensor<std::float64_t> *inputs[1] = {&input};
+  TensorBase *inputs[1] = {&input};
   op->initializeinputs(inputs);
   op->initializeoutput(&output);
   op->compute();

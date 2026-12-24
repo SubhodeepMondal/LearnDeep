@@ -270,7 +270,7 @@ tf::tensor gradient_of(tf::tensor &input) {
   Graph *graph = GraphManager::instance().getCurrentGraph();
   if (!graph || !input.getPtr())
     return tf::tensor{};
-  Tensor<std::float64_t> *gradient = graph->getGradientTensor(input.getPtr());
+  TensorBase *gradient = graph->getGradientTensor(input.getPtr());
   if (!gradient)
     return tf::tensor{};
   return tf::tensor(input.dt_type, gradient);
