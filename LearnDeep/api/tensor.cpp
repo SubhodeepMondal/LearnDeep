@@ -14,13 +14,102 @@
 #include <losses/loss_registry.hpp>
 #include <model/model.hpp>
 #include <optimizers/optimizer_registry.hpp>
+#include <core/framework/tensor_dtype.hpp>
 
-std::unordered_map<Tensor<std::float64_t> *, tf::tensor *> tf::tensor_nodes;
-std::unordered_set<Tensor<std::float64_t> *> tf::tensor_to_be_spared;
+std::unordered_map<TensorBase *, tf::tensor *> tf::tensor_nodes;
+std::unordered_set<TensorBase *> tf::tensor_to_be_spared;
 
 namespace {
 
 std::size_t tensor_release_count = 0;
+
+// Visits the concrete Tensor<T> behind a type-erased TensorBase* using its
+// validated runtime descriptor. Built-in dtypes are the only ones the public
+// tf::tensor factory can allocate; custom dtypes require typed storage APIs.
+template <typename Fn> void visit_storage(TensorBase *base, Fn &&fn) {
+  if (!base)
+    return;
+  switch (base->getDataType()) {
+  case DataType::tf_float32:
+    fn(static_cast<Tensor<std::float32_t> *>(base));
+    break;
+  case DataType::tf_float64:
+    fn(static_cast<Tensor<std::float64_t> *>(base));
+    break;
+  case DataType::tf_int32:
+    fn(static_cast<Tensor<std::int32_t> *>(base));
+    break;
+  case DataType::tf_int64:
+    fn(static_cast<Tensor<std::int64_t> *>(base));
+    break;
+  default:
+    LOG(ERROR) << "Unsupported runtime tensor storage dtype '"
+               << base->dtypeDescriptor().name << "'";
+    break;
+  }
+}
+
+template <typename From, typename T>
+void init_from_doubles(Tensor<T> *typed, const From *src) {
+  const unsigned n = typed->getNoOfElem();
+  for (unsigned i = 0; i < n; ++i)
+    typed->getData()[i] = static_cast<T>(src[i]);
+}
+
+// True only when `owner` is the registered owner of `storage`. Non-owning
+// aliases share storage without appearing in tensor_nodes.
+bool is_owner(const tf::tensor *owner, TensorBase *storage) {
+  if (!storage)
+    return false;
+  auto it = tf::tensor_nodes.find(storage);
+  return it != tf::tensor_nodes.end() && it->second == owner;
+}
+
+// Every TensorBase* entering a tf::tensor wrapper must agree with the wrapper's
+// declared runtime dtype. Reject mismatches before any ownership change so a
+// getPtr()/data<T>() cast can never reinterpret another dtype's storage.
+void validate_storage_dtype(DataType declared, const TensorBase *storage) {
+  if (!storage)
+    return;
+  const auto *expected = tf::dtype::descriptor_of(declared);
+  const auto &actual = storage->dtypeDescriptor();
+  const bool builtin_match = expected && expected->name == actual.name &&
+                             storage->getDataType() == declared;
+  // Custom dtypes share the tf_custom enum sentinel; their identity is the
+  // registered descriptor name on the concrete storage.
+  const bool custom_match =
+      declared == DataType::tf_custom &&
+      storage->getDataType() == DataType::tf_custom &&
+      tf::dtype::descriptor_of(actual.name) != nullptr;
+  if (!builtin_match && !custom_match)
+    throw std::invalid_argument(
+        "tf::tensor dtype mismatch: wrapper declares '" +
+        (expected ? std::string(expected->name) : std::string("tf_custom")) +
+        "' but storage has '" + std::string(actual.name) + "'");
+}
+
+// Drop the destination's previous storage, deleting it only when this wrapper
+// is its registered owner. A non-owning alias detaches without disturbing the
+// actual owner or deleting shared storage. The tensor_to_be_spared tombstone is
+// preserved so graph teardown cannot double-delete released storage.
+void detach_previous_storage(tf::tensor *owner) { owner->setPtr(nullptr); }
+
+void adopt_storage(tf::tensor *owner, TensorBase *storage) {
+  validate_storage_dtype(owner->dt_type, storage);
+  TensorBase *old = owner->base_ptr();
+  if (old == storage) {
+    // Re-adopting the same storage must not delete it.
+    if (is_owner(owner, storage))
+      tf::tensor_to_be_spared.insert(storage);
+    return;
+  }
+  detach_previous_storage(owner);
+  owner->setPtr(storage);
+  if (storage && !tf::tensor_nodes.contains(storage)) {
+    tf::tensor_nodes[storage] = owner;
+    tf::tensor_to_be_spared.insert(storage);
+  }
+}
 
 } // namespace
 
@@ -29,46 +118,33 @@ std::size_t tf::released_tensor_count() noexcept {
 }
 
 // --- Default Constructor
-tf::tensor::tensor() : ptr(NULL) {}
+tf::tensor::tensor() : ptr(nullptr), dt_type(DataType::tf_float64) {}
 
-tf::tensor::tensor(DataType dt_type, const Tensor<std::float64_t> *ptr) {
-  if (ptr) {
-    if (this->ptr)
-      if (tf::tensor_nodes[this->ptr] == this) {
-        tf::tensor_nodes.erase(this->ptr);
-        if (this->ptr) {
-          delete this->ptr;
-          this->ptr = NULL;
-        }
-      }
-    this->ptr = const_cast<Tensor<std::float64_t> *>(ptr);
-    this->dt_type = dt_type;
-    tf::tensor_nodes[this->ptr] = this;
-    tf::tensor_to_be_spared.insert(this->ptr);
-  }
+tf::tensor::tensor(DataType dt_type, const TensorBase *ptr) : dt_type(dt_type) {
+  adopt_storage(this, const_cast<TensorBase *>(ptr));
 }
 
-// --- Copy constructor
+// --- Copy constructor (non-owning alias)
 tf::tensor::tensor(const tensor &other) {
   this->activateGraphSession = other.activateGraphSession;
   dt_type = other.dt_type;
-  if (other.getPtr()) {
-    this->ptr = other.getPtr();
-  }
+  this->ptr = other.ptr;
 }
 
-// --- Copy assignment
+// --- Copy assignment (non-owning alias; releases destination-owned storage)
 tf::tensor &tf::tensor::operator=(const tensor &other) {
   if (this != &other) {
-    this->activateGraphSession = other.activateGraphSession;
-    if (other.getPtr()) {
-      if (this->ptr) {
-        delete this->ptr;
-        this->ptr = nullptr;
-      }
-      this->ptr = other.getPtr();
+    validate_storage_dtype(other.dt_type, other.ptr);
+    if (this->ptr == other.ptr) {
+      // Same storage: preserve the existing owner registration.
+      this->activateGraphSession = other.activateGraphSession;
       this->dt_type = other.dt_type;
+      return *this;
     }
+    detach_previous_storage(this);
+    this->activateGraphSession = other.activateGraphSession;
+    this->ptr = other.ptr;
+    this->dt_type = other.dt_type;
   }
   return *this;
 }
@@ -77,20 +153,33 @@ tf::tensor &tf::tensor::operator=(const tensor &other) {
 tf::tensor::tensor(tensor &&other) noexcept {
   this->activateGraphSession = other.activateGraphSession;
   this->dt_type = other.dt_type;
-  this->ptr = other.getPtr();
-  tf::tensor_nodes[this->ptr] = this; // steal ownership of the Tensor
+  this->ptr = other.ptr;
+  if (this->ptr) {
+    auto it = tf::tensor_nodes.find(this->ptr);
+    if (it != tf::tensor_nodes.end() && it->second == &other)
+      it->second = this; // steal ownership of the TensorBase
+  }
   other.ptr = nullptr;
 }
 
 // --- Move assignment
 tf::tensor &tf::tensor::operator=(tensor &&other) noexcept {
   if (this != &other) {
-    if (this->ptr)
-      delete this->ptr;
+    if (this->ptr == other.ptr) {
+      // Both wrappers share storage; keep ownership and just drop the source.
+      this->activateGraphSession = other.activateGraphSession;
+      other.ptr = nullptr;
+      return *this;
+    }
+    detach_previous_storage(this);
     this->activateGraphSession = other.activateGraphSession;
     this->dt_type = other.dt_type;
-    this->ptr = other.getPtr();
-    tf::tensor_nodes[this->ptr] = this; // steal ownership of the Tensor
+    this->ptr = other.ptr;
+    if (this->ptr) {
+      auto it = tf::tensor_nodes.find(this->ptr);
+      if (it != tf::tensor_nodes.end() && it->second == &other)
+        it->second = this;
+    }
     other.ptr = nullptr;
   }
 
@@ -98,50 +187,65 @@ tf::tensor &tf::tensor::operator=(tensor &&other) noexcept {
 }
 
 // --- Destructor
-tf::tensor::~tensor() {
-  if (this->ptr) {
-    if (tf::tensor_nodes[this->ptr] == this) {
-      delete this->ptr;
-      this->ptr = NULL;
-    }
-  }
-}
+tf::tensor::~tensor() { detach_previous_storage(this); }
 
 void tf::tensor::assign_pointer(std::vector<unsigned> dimensions) {
 
-  switch (this->dt_type) {
-  case tf_float64:
-    if (this->ptr) {
-      if (tf::tensor_nodes[this->ptr] == this) {
-        tf::tensor_nodes.erase(this->ptr);
-        delete this->ptr;
-        this->ptr = NULL;
-      }
-    }
-    this->ptr = new Tensor<std::float64_t>(dimensions.size(), dimensions.data(),
-                                           this->dt_type);
-    tf::tensor_nodes[this->ptr] = this;
-    tf::tensor_to_be_spared.insert(this->ptr);
-    break;
-  default:
-    ptr = nullptr;
+  const auto *desc = tf::dtype::descriptor_of(this->dt_type);
+  if (!desc || this->dt_type == DataType::tf_custom) {
+    LOG(ERROR) << "Unknown or non-enum-identified dtype requested for tensor "
+                  "allocation";
+    return;
   }
+
+  std::unique_ptr<TensorBase> storage =
+      make_tensor_storage(this->dt_type, static_cast<unsigned>(dimensions.size()),
+                          dimensions.data());
+  if (!storage) {
+    LOG(ERROR) << "Tensor allocation currently unsupported for dtype '"
+               << desc->name << "'";
+    detach_previous_storage(this);
+    return;
+  }
+
+  adopt_storage(this, storage.release());
 }
 
 void tf::tensor::assign_ptr(void *ptr) {
-
-  switch (this->dt_type) {
-  case tf_float64:
-    this->ptr = static_cast<Tensor<std::float64_t> *>(ptr);
-    break;
-  default:
-    this->ptr = nullptr;
-  }
+  // Legacy compatibility: callers must provide a TensorBase* matching dt_type.
+  // The assignment stays non-owning (no tensor_nodes registration), but any
+  // storage previously owned by this wrapper is released first.
+  auto *typed = static_cast<TensorBase *>(ptr);
+  validate_storage_dtype(this->dt_type, typed);
+  if (typed == this->ptr)
+    return;
+  detach_previous_storage(this);
+  this->ptr = typed;
 }
 
-Tensor<std::float64_t> *tf::tensor::getPtr() const { return this->ptr; }
+Tensor<std::float64_t> *tf::tensor::getPtr() const {
+  // Compatibility adapter for existing float64 graph/ops code. Must not
+  // dereference ptr: Model/backtracking compares stale alias pointer values to
+  // detect dropped producers. Use wrapper dtype metadata as the guard so
+  // non-float64 tensors are not reinterpreted as Tensor<double>.
+  if (!this->ptr)
+    return nullptr;
+  if (this->dt_type != DataType::tf_float64)
+    return nullptr;
+  return static_cast<Tensor<std::float64_t> *>(this->ptr);
+}
 
-const void tf::tensor::setPtr(Tensor<std::float64_t> *ptr) { this->ptr = ptr; }
+const void tf::tensor::setPtr(TensorBase *ptr) {
+  validate_storage_dtype(this->dt_type, ptr);
+  TensorBase *old = this->ptr;
+  if (old == ptr)
+    return;
+  if (is_owner(this, old)) {
+    tf::tensor_nodes.erase(old);
+    delete old;
+  }
+  this->ptr = ptr;
+}
 
 void tf::tensor::release() noexcept {
   if (!this->ptr)
@@ -167,84 +271,83 @@ const unsigned *tf::tensor::getDimensions() const {
   return this->ptr->getDimensions();
 }
 
+const unsigned *tf::tensor::getStrides() const {
+  return this->ptr ? this->ptr->getStrides() : nullptr;
+}
+
 unsigned tf::tensor::getNoOfElem() { return this->ptr->getNoOfElem(); }
 
-void tf::tensor::tf_create(std::vector<unsigned> dimensions, DataType d_type) {
+std::string_view tf::tensor::dtype_name() const {
+  if (!this->ptr)
+    return {};
+  return this->ptr->dtypeDescriptor().name;
+}
 
-  if (this->ptr) {
-    if (tf::tensor_nodes[this->ptr] == this) {
-      tf::tensor_nodes.erase(this->ptr);
-      delete this->ptr;
-      this->ptr = NULL;
-    }
-  }
+const tf::dtype::descriptor *tf::tensor::dtype_descriptor() const {
+  if (!this->ptr)
+    return nullptr;
+  return &this->ptr->dtypeDescriptor();
+}
+
+TensorBase::storage_device tf::tensor::device() const {
+  return this->ptr ? this->ptr->getDevice()
+                   : TensorBase::storage_device::cpu;
+}
+
+
+void tf::tensor::tf_create(std::vector<unsigned> dimensions, DataType d_type) {
   this->dt_type = d_type;
-  this->ptr = new Tensor<std::float64_t>(dimensions.size(), dimensions.data(),
-                                         this->dt_type);
-  tf::tensor_nodes[this->ptr] = this;
-  tf::tensor_to_be_spared.insert(this->ptr);
+  assign_pointer(dimensions);
 }
 
 tf::tensor tf::tensor::copy() const {
   tf::tensor new_tensor;
   new_tensor.dt_type = this->dt_type;
-  new_tensor.assign_ptr(new Tensor<std::float64_t>(*this->ptr));
+  std::unique_ptr<TensorBase> cloned;
+  visit_storage(this->ptr, [&](auto *typed) {
+    cloned = std::make_unique<std::remove_pointer_t<decltype(typed)>>(*typed);
+  });
+  adopt_storage(&new_tensor, cloned.release());
   return new_tensor;
 }
 
 void tf::tensor::tensor_of(double low_limit, double upper_limit) {
-
-  switch (dt_type) {
-  case tf_float64:
-    this->ptr->initRandData(low_limit, upper_limit);
-    break;
-  default:
-    LOG(ERROR) << "Invalid data type!";
-  }
+  visit_storage(this->ptr, [&](auto *typed) {
+    typed->initRandData(low_limit, upper_limit);
+  });
 }
 
 void tf::tensor::tensor_of(std::float64_t *data) {
-  switch (dt_type) {
-  case tf_float64:
-    this->ptr->initData(data);
-    break;
-  default:
-    LOG(ERROR) << "Invalid data type!";
+  if (!data) {
+    LOG(ERROR) << "Null data pointer!";
+    return;
   }
+  visit_storage(this->ptr, [&](auto *typed) {
+    init_from_doubles(typed, data);
+  });
 }
 
 void tf::tensor::print_data() const {
-  switch (dt_type) {
-  case tf_float64:
-    this->ptr->printData();
-    break;
-  default:
-    LOG(ERROR) << "Invalid data type!";
-  }
+  visit_storage(const_cast<TensorBase *>(this->ptr),
+                [](auto *typed) { typed->printData(); });
 }
 
 void tf::tensor::print_dimension() {
-  switch (dt_type) {
-  case tf_float64:
-    this->ptr->printDimensions();
-    break;
-  default:
-    LOG(ERROR) << "Invalid data type!";
-  }
+  visit_storage(this->ptr, [](auto *typed) { typed->printDimensions(); });
 }
 
 void tf::tensor::reshape(std::vector<unsigned> dimensions) {
-  if (this->ptr) {
-    this->ptr->reshape(dimensions.size(), dimensions.data());
-  }
+  visit_storage(this->ptr, [&](auto *typed) {
+    typed->reshape(static_cast<unsigned>(dimensions.size()), dimensions.data());
+  });
 }
 // --- Utilty ---
 
 
 void tf::tensor::gradient_required(bool is_grad_required) {
-  if (ptr) {
-    this->ptr->gradientRequired(is_grad_required);
-  }
+  visit_storage(this->ptr, [&](auto *typed) {
+    typed->gradientRequired(is_grad_required);
+  });
 }
 
 // -------------- Graph Context ------------
@@ -262,7 +365,7 @@ tf::graph_context::~graph_context() {
 }
 
 tf::tensor tf::graph_context::get_gradient(tensor &a) {
-  Tensor<std::float64_t> *temp_ptr =
+  TensorBase *temp_ptr =
       static_cast<GraphContext *>(this->graph_ctx)
           ->graph_get_gradient(a.getPtr());
 
@@ -274,6 +377,10 @@ tf::tensor tf::graph_context::get_gradient(tensor &a) {
 
 void tf::graph_context::run() {
   static_cast<GraphContext *>(this->graph_ctx)->run();
+}
+
+std::string_view tf::graph_context::graph_dtype_name() const {
+  return static_cast<const GraphContext *>(this->graph_ctx)->dtype_name();
 }
 
 void tf::graph_context::initialize_gradient() {

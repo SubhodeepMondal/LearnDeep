@@ -17,7 +17,7 @@ REGISTER_OPS(tf::ops::type::sigmoid,
 void Opssigmoid::recursive_iterator(unsigned index, unsigned *dimension_arr,
                                     std::string function_name, unsigned *ui_arr,
                                     std::float64_t *dl_arr,
-                                    Tensor<std::float64_t> *misc_arr) {
+                                    TensorBase *misc_arr) {
   if (index < 2) {
     unsigned i, inpA_x, inpA_y, inpB_x, inpB_y, out_x, out_y;
     unsigned a_plane_size, b_plane_size, c_plane_size, a_index, b_index,
@@ -51,8 +51,8 @@ void Opssigmoid::recursive_iterator(unsigned index, unsigned *dimension_arr,
     a[0] = inpA_x;
     a[1] = inpA_y;
 
-    ptr[0] = inputs[0]->getData() + a_index;
-    ptr[1] = output->getData() + c_index;
+    ptr[0] = float64_data(inputs[0]) + a_index;
+    ptr[1] = float64_data(output) + c_index;
 
     kernel_dispatch(ptr, a);
   } else {
@@ -74,13 +74,13 @@ void Opssigmoid::compute() {
   delete[] arr;
 }
 
-void Opssigmoid::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opssigmoid::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
 }
 
-void Opssigmoid::initializeoutput(Tensor<std::float64_t> *outputs) {
+void Opssigmoid::initializeoutput(TensorBase *outputs) {
   this->output = outputs;
-  *(this->output) = *(inputs[0]);
+  this->output->copyFrom(inputs[0]);
 }
 
 void Opssigmoid::printinputs() {

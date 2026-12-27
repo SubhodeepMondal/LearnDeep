@@ -25,24 +25,25 @@ public:
 
   void run() { graph->compute(); }
 
+  std::string_view dtype_name() const { return graph->dtype_name(); }
+
   std::vector<void *> get_data_nodes() { return graph->getDataNodes(); }
 
   void graph_compute_gradeint() { graph->computeGradient(); }
 
-  Tensor<std::float64_t> *
-  graph_get_gradient(Tensor<std::float64_t> *input_tensor) {
+  TensorBase *graph_get_gradient(TensorBase *input_tensor) {
     return graph->getGradientTensor(input_tensor);
   }
 
   void graph_initialize_gradient() { graph->createGradientGraph(); }
 
-  void inject_gradient(Tensor<std::float64_t> *gradient_for,
-                       Tensor<std::float64_t> *injection_gradient) {
+  void inject_gradient(TensorBase *gradient_for,
+                       TensorBase *injection_gradient) {
     graph->injectGradient(gradient_for, injection_gradient);
   }
 
-  void tensor_to_be_spared(const std::unordered_set<Tensor<std::float64_t> *>
-                               &tensors_to_be_spared) {
+  void tensor_to_be_spared(
+      const std::unordered_set<TensorBase *> &tensors_to_be_spared) {
     graph->setTensorToBeSpared(tensors_to_be_spared);
   }
 };

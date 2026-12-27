@@ -57,18 +57,18 @@ void Opsreducesum::addGradGraph(Graph *gradient_graph) {
   //
   // ........................ End .....................
 
-  std::vector<Tensor<std::float64_t> *> incoming_gradients =
+  std::vector<TensorBase *> incoming_gradients =
       gradient_graph->getGradient(this);
-  Tensor<std::float64_t> *tensor_ptr[2];
+  TensorBase *tensor_ptr[2];
 
   // graph setup for accumulating incoming gradients y' = sum ( z' )
   if (incoming_gradients.size()) {
-    Tensor<std::float64_t> *intermediate_gradient_sum;
+    TensorBase *intermediate_gradient_sum;
 
-    intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-    intermediate_gradient_sum->initData(0.0);
+    intermediate_gradient_sum = make_float64_copy(this->output);
+    intermediate_gradient_sum->initDataScalar(0.0);
     int i = 0;
-    for (Tensor<std::float64_t> *inc_grad_tensor : incoming_gradients) {
+    for (TensorBase *inc_grad_tensor : incoming_gradients) {
 
       // input initialization
       tensor_ptr[0] = intermediate_gradient_sum;
@@ -84,8 +84,8 @@ void Opsreducesum::addGradGraph(Graph *gradient_graph) {
       gradient_graph->addGradientEdge(tensor_ptr[1], ops_add);
 
       // output initialization
-      intermediate_gradient_sum = new Tensor<std::float64_t>(*this->output);
-      intermediate_gradient_sum->initData(0.0);
+      intermediate_gradient_sum = make_float64_copy(this->output);
+      intermediate_gradient_sum->initDataScalar(0.0);
 
       ops_add->initializeoutput(intermediate_gradient_sum);
       gradient_graph->addGradientNode(intermediate_gradient_sum);
@@ -93,15 +93,15 @@ void Opsreducesum::addGradGraph(Graph *gradient_graph) {
     }
     this->incoming_gradient = intermediate_gradient_sum;
   } else {
-    this->incoming_gradient = new Tensor<std::float64_t>(*this->output);
-    this->incoming_gradient->initData(1.0);
+    this->incoming_gradient = make_float64_copy(this->output);
+    this->incoming_gradient->initDataScalar(1.0);
   }
 
   // for second input we need to calculate broadcast dimentions and then do a
   // reduction sum then push the incoming gradient to previous layer.
-  Tensor<std::float64_t> *broadcasting_parent =
-      new Tensor<std::float64_t>(*inputs[0]);
-  broadcasting_parent->initData(0.0);
+  TensorBase *broadcasting_parent =
+      make_float64_copy(inputs[0]);
+  broadcasting_parent->initDataScalar(0.0);
 
   Ops *opsadd = new Opsadd();
   tensor_ptr[0] = broadcasting_parent;
@@ -114,8 +114,8 @@ void Opsreducesum::addGradGraph(Graph *gradient_graph) {
   gradient_graph->addGradientEdge(this->incoming_gradient, opsadd);
   gradient_graph->addGradientEdge(broadcasting_parent, opsadd);
 
-  Tensor<std::float64_t> *broadcasting_result =
-      new Tensor<std::float64_t>(*inputs[0]);
+  TensorBase *broadcasting_result =
+      make_float64_copy(inputs[0]);
 
   opsadd->initializeoutput(broadcasting_result);
   gradient_graph->addGradientEdge(opsadd, broadcasting_result);
@@ -138,7 +138,7 @@ void Opsreducesum::compute() {
     this->isFirstRun = false;
   }
 
-  std::memcpy(temp_output, this->inputs[0]->getData(),
+  std::memcpy(temp_output, float64_data(this->inputs[0]),
               this->inputs[0]->getNoOfElem() * sizeof(std::float64_t));
   unsigned no_of_temp_dims = this->inputs[0]->getNoOfDimensions();
   std::float64_t *ptr[2];
@@ -167,10 +167,10 @@ void Opsreducesum::compute() {
     no_of_temp_dims -= 1;
     arr[0] = no_of_temp_dims;
   }
-  this->output->initData(temp_output);
+  this->output->initDataFromRaw(temp_output);
 }
 
-void Opsreducesum::initializeinputs(Tensor<std::float64_t> **inputs) {
+void Opsreducesum::initializeinputs(TensorBase **inputs) {
   if (inputs == nullptr || inputs[0] == nullptr)
     throw std::invalid_argument("reduction requires an input tensor");
   this->inputs.push_back(inputs[0]);
@@ -189,7 +189,7 @@ void Opsreducesum::initializeinputs(Tensor<std::float64_t> **inputs) {
   }
 }
 
-void Opsreducesum::initializeoutput(Tensor<std::float64_t> *output) {
+void Opsreducesum::initializeoutput(TensorBase *output) {
   if (output == nullptr)
     throw std::invalid_argument("reduction output tensor cannot be null");
   std::vector<unsigned> resultent_dims;
@@ -233,10 +233,10 @@ void Opsreducesum::printoutput() {
   LOG(INFO) << "\n";
 }
 
-Tensor<std::float64_t> *Opsreducesum::getOutgoingGradientTensor(
-    Tensor<std::float64_t> *gradient_input) {
+TensorBase *Opsreducesum::getOutgoingGradientTensor(
+    TensorBase *gradient_input) {
   auto it = std::find(inputs.begin(), inputs.end(), gradient_input);
-  Tensor<std::float64_t> *ptr = nullptr;
+  TensorBase *ptr = nullptr;
   if (inputs.end() != it) {
     int idx = std::distance(inputs.begin(), it);
     ptr = outgoing_gradients[idx];

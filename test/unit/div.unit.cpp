@@ -56,7 +56,7 @@ TEST_F(MathTest, ElementwiseOperationsRejectIncompatibleOperandShapes) {
   EXPECT_THROW(tf::ops::mul(matrix, higher_rank), std::invalid_argument);
   EXPECT_THROW(tf::ops::div(matrix, higher_rank), std::invalid_argument);
 
-  Tensor<std::float64_t> *missing_second[] = {matrix.getPtr(), nullptr};
+  TensorBase *missing_second[] = {matrix.getPtr(), nullptr};
   Opsadd add;
   Opssub sub;
   Opsmul mul;

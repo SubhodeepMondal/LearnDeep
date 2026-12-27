@@ -9,8 +9,25 @@
 #include <core/graph/graph_manager.hpp>
 #include <core/ops/ops_manager.hpp>
 
+#include <core/framework/tensor_dtype.hpp>
+#include <core/ops/kernel_dispatch.hpp>
+
 namespace tf {
 namespace ops {
+
+bool dtype_contract::supports_dtype(std::string_view dtype) const {
+  return std::find(supported_dtypes.begin(), supported_dtypes.end(), dtype) !=
+         supported_dtypes.end();
+}
+
+bool dtype_contract::supports_gradient_dtype(std::string_view dtype) const {
+  return std::find(gradient_dtypes.begin(), gradient_dtypes.end(), dtype) !=
+         gradient_dtypes.end();
+}
+
+dtype_contract behavior::dtype_constraints() const {
+  return tf::dispatch::dtype_constraints_for(operation_name());
+}
 
 namespace {
 
@@ -20,13 +37,31 @@ using owned_tensor = std::unique_ptr<Tensor<std::float64_t>>;
 struct execution_request {
   std::string_view type_name;
   DataType dt_type;
-  std::vector<Tensor<std::float64_t> *> inputs;
+  std::vector<TensorBase *> inputs;
   bool graph_flag{false};
   const config *cfg{nullptr};
   const char *op_name{nullptr};
   const unsigned *out_dims{nullptr};
   unsigned out_n_dims{0};
 };
+
+static owned_tensor allocate_output_tensor(DataType dt_type, unsigned nDim,
+                                           const unsigned *dims,
+                                           const char *op_name) {
+  const auto *desc = tf::dtype::descriptor_of(dt_type);
+  if (!desc) {
+    LOG(ERROR) << "Unknown dtype while allocating output for " << op_name;
+    return nullptr;
+  }
+  switch (dt_type) {
+  case DataType::tf_float64:
+    return std::make_unique<Tensor<std::float64_t>>(nDim, dims, dt_type);
+  default:
+    LOG(ERROR) << "Unsupported output dtype '" << desc->name << "' for "
+               << op_name << " (float64-only kernel path)";
+    return nullptr;
+  }
+}
 
 // Builds the public tensor wrapper before dropping the local owning pointer,
 // so a throwing wrapper construction cannot leak an eager output tensor.
@@ -51,21 +86,24 @@ tf::tensor execute(execution_request &request) {
   if (!op)
     return {};
 
-  Tensor<std::float64_t> *first_input = request.inputs.front();
-  owned_tensor out = std::make_unique<Tensor<std::float64_t>>(
+  TensorBase *first_input = request.inputs.front();
+  owned_tensor out = allocate_output_tensor(
+      request.dt_type,
       request.out_n_dims ? request.out_n_dims : first_input->getNoOfDimensions(),
       request.out_dims ? request.out_dims : first_input->getDimensions(),
-      request.dt_type);
+      request.op_name ? request.op_name : "operation");
+  if (!out)
+    return {};
 
   op->initializeinputs(request.inputs.data());
   op->initializeoutput(out.get());
 
   Graph *g = GraphManager::instance().getCurrentGraph();
   if (g && request.graph_flag) {
-    for (Tensor<std::float64_t> *input : request.inputs)
+    for (TensorBase *input : request.inputs)
       g->addNode(input);
     g->addNode(op.get());
-    for (Tensor<std::float64_t> *input : request.inputs)
+    for (TensorBase *input : request.inputs)
       g->addEdge(input, op.get());
     g->addNode(out.get());
     g->addEdge(op.get(), out.get());
@@ -91,11 +129,25 @@ static bool same_dtype(const tf::tensor &a, const tf::tensor &b) {
   return true;
 }
 
-static bool is_float64(const tf::tensor &t, const char *op_name) {
-  if (t.dt_type != tf_float64) {
-    LOG(ERROR) << "Invalid data type for " << op_name;
+static bool is_supported_dispatch_dtype(DataType dt_type, const char *op_name) {
+  const auto *desc = tf::dtype::descriptor_of(dt_type);
+  if (!desc) {
+    LOG(ERROR) << "Unknown dtype for " << op_name;
     return false;
   }
+  // KAN-44 phase 5 slice: dispatch boundary is dtype-aware, but built-in
+  // kernels/ops are currently implemented for float64 only.
+  if (dt_type != DataType::tf_float64) {
+    LOG(ERROR) << "Unsupported dtype '" << desc->name << "' for " << op_name
+               << " (float64-only kernel path)";
+    return false;
+  }
+  return true;
+}
+
+static bool is_float64(const tf::tensor &t, const char *op_name) {
+  if (!is_supported_dispatch_dtype(t.dt_type, op_name))
+    return false;
   if (t.getPtr() == nullptr) {
     LOG(ERROR) << "Null tensor input for " << op_name;
     return false;
@@ -309,7 +361,7 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
   if (!opsreducesum)
     return {};
 
-  Tensor<std::float64_t> *inputs[1] = {input.getPtr()};
+  TensorBase *inputs[1] = {input.getPtr()};
   owned_tensor temp_reducesum;
   if (input.getPtr()->getNoOfDimensions() - 1 <= 0) {
     unsigned arr[1] = {1};
@@ -336,7 +388,7 @@ tf::tensor mean(const tf::tensor &input, unsigned dim, bool graph_flag) {
   if (!opsscale)
     return {};
 
-  Tensor<std::float64_t> *temp_inputs[1] = {temp_reducesum.get()};
+  TensorBase *temp_inputs[1] = {temp_reducesum.get()};
   opsscale->initializeinputs(temp_inputs);
   opsscale->initializeoutput(out.get());
 
