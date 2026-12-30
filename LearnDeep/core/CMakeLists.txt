@@ -59,6 +59,9 @@ set(COMBINED_RESORCES
     kernels/kernel_manager.cpp
     kernels/kernel_dispatcher.hpp
     kernels/kernel_dispatcher.cpp
+    kernels/add_cpu_microkernels.cpp
+    kernels/add_avx2_microkernels.cpp
+    kernels/add_gpu_microkernels.cpp
 )
 
 add_library(core SHARED ${COMBINED_RESORCES})
