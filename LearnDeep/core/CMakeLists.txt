@@ -53,6 +53,7 @@ set(COMBINED_RESORCES
 
     kernels/kernel_signatures.hpp
     kernels/gpu_kernel_signature.hpp
+    kernels/kernel_registration.hpp
 )
 
 add_library(core SHARED ${COMBINED_RESORCES})
