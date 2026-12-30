@@ -1,9 +1,12 @@
 #include <api/kernel_api.h>
+#include <core/kernels/kernel_dispatcher.hpp>
 #include <core/kernels/kernel_manager.hpp>
 #include <core/kernels/kernel_registration.hpp>
 
 #include <gtest/gtest.h>
 
+#include <any>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -16,6 +19,19 @@ const std::string &stub_echo(const std::string &text) { return text; }
 
 int stub_invocation_count = 0;
 void stub_void(int value) { stub_invocation_count = value; }
+
+int stub_dispatch_calls = 0;
+int stub_dispatch_alpha(int a, int b) {
+  ++stub_dispatch_calls;
+  return a + b;
+}
+
+int stub_dispatch_beta(int a, int b) {
+  ++stub_dispatch_calls;
+  return a * b;
+}
+
+void stub_throwing(int) { throw std::runtime_error("boom"); }
 
 template <typename T> T stub_template_id(T value) { return value; }
 
@@ -156,4 +172,82 @@ TEST(KernelSubsystemManagerTest, LookupReportsNoMatch) {
   request.signature.operation = "kan45_phase4_unregistered";
   EXPECT_TRUE(
       tf::kernel::KernelManager::instance().find_candidates(request).empty());
+}
+
+TEST(KernelSubsystemDispatcherTest, ExecutesThroughPublicApi) {
+  const auto signature =
+      make_signature("kan45_phase5_execute", "stub_impl_a");
+  tf::kernel::register_kernel(signature, &stub_sum);
+
+  tf::kernel::kernel_request request{signature};
+  request.signature.implementation.clear();
+  tf::kernel::kernel_arguments args;
+  args.push(19);
+  args.push(23);
+
+  const auto result = tf::kernel::execute_kernel(request, args);
+  EXPECT_EQ(std::any_cast<int>(result), 42);
+}
+
+TEST(KernelSubsystemDispatcherTest, SelectsDeterministicallyAmongCandidates) {
+  auto signature = make_signature("kan45_phase5_select", "stub_alpha");
+  tf::kernel::register_kernel(signature, &stub_dispatch_alpha);
+  signature.implementation = "stub_beta";
+  tf::kernel::register_kernel(signature, &stub_dispatch_beta);
+
+  tf::kernel::kernel_request request{signature};
+  request.signature.implementation.clear();
+  tf::kernel::kernel_arguments args;
+  args.push(6);
+  args.push(7);
+
+  // Lexicographically smallest implementation name wins deterministically.
+  stub_dispatch_calls = 0;
+  EXPECT_EQ(std::any_cast<int>(tf::kernel::execute_kernel(request, args)), 13);
+  EXPECT_EQ(stub_dispatch_calls, 1);
+
+  request.signature.implementation = "stub_beta";
+  stub_dispatch_calls = 0;
+  EXPECT_EQ(std::any_cast<int>(tf::kernel::execute_kernel(request, args)), 42);
+  EXPECT_EQ(stub_dispatch_calls, 1);
+}
+
+TEST(KernelSubsystemDispatcherTest, UnsupportedRequestFailsBeforeInvocation) {
+  auto signature = make_signature("kan45_phase5_unsupported", "stub_impl_a");
+  tf::kernel::register_kernel(signature, &stub_dispatch_alpha);
+
+  tf::kernel::kernel_request request{signature};
+  request.signature.input_dtypes = {DataType::tf_float32, DataType::tf_float32};
+  tf::kernel::kernel_arguments args;
+  args.push(1);
+  args.push(2);
+
+  stub_dispatch_calls = 0;
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::dispatch_error);
+  EXPECT_EQ(stub_dispatch_calls, 0);
+
+  request = tf::kernel::kernel_request{signature};
+  request.signature.dev = tf::kernel::device::cuda;
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::dispatch_error);
+  EXPECT_EQ(stub_dispatch_calls, 0);
+}
+
+TEST(KernelSubsystemDispatcherTest, PropagatesInvocationFailures) {
+  const auto signature =
+      make_signature("kan45_phase5_failure", "stub_impl_a");
+  tf::kernel::register_kernel(signature, &stub_throwing);
+
+  tf::kernel::kernel_request request{signature};
+  request.signature.implementation.clear();
+  tf::kernel::kernel_arguments args;
+  args.push(1);
+
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::kernel_invocation_error);
+
+  args.push(std::string("wrong"));
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::kernel_invocation_error);
 }

@@ -57,6 +57,8 @@ set(COMBINED_RESORCES
     kernels/kernel_registration.cpp
     kernels/kernel_manager.hpp
     kernels/kernel_manager.cpp
+    kernels/kernel_dispatcher.hpp
+    kernels/kernel_dispatcher.cpp
 )
 
 add_library(core SHARED ${COMBINED_RESORCES})
