@@ -1,4 +1,5 @@
 #include <api/kernel_api.h>
+#include <core/kernels/kernel_manager.hpp>
 #include <core/kernels/kernel_registration.hpp>
 
 #include <gtest/gtest.h>
@@ -52,4 +53,63 @@ TEST(KernelSubsystemAdapterTest, RejectsArgumentMismatch) {
 
   args.push(std::string("wrong"));
   EXPECT_THROW(sum(args), tf::kernel::kernel_invocation_error);
+}
+
+namespace {
+
+tf::kernel::kernel_signature make_signature(std::string operation,
+                                            std::string implementation) {
+  return tf::kernel::kernel_signature{
+      std::move(operation),
+      {DataType::tf_float64, DataType::tf_float64},
+      DataType::tf_float64,
+      tf::kernel::device::cpu,
+      std::move(implementation)};
+}
+
+} // namespace
+
+TEST(KernelSubsystemRegistrationTest, RegistrationPopulatesManagerInventory) {
+  const auto signature =
+      make_signature("kan45_phase3_register", "stub_impl_a");
+  EXPECT_FALSE(tf::kernel::KernelManager::instance().contains(signature));
+
+  const auto before = tf::kernel::KernelManager::instance().size();
+  tf::kernel::register_kernel(signature, &stub_sum);
+  EXPECT_EQ(tf::kernel::KernelManager::instance().size(), before + 1);
+  EXPECT_TRUE(tf::kernel::KernelManager::instance().contains(signature));
+}
+
+TEST(KernelSubsystemRegistrationTest, DuplicateRegistrationIsRejected) {
+  const auto signature =
+      make_signature("kan45_phase3_duplicate", "stub_impl_a");
+  tf::kernel::register_kernel(signature, &stub_sum);
+  const auto count = tf::kernel::KernelManager::instance().size();
+
+  EXPECT_THROW(tf::kernel::register_kernel(signature, &stub_sum),
+               tf::kernel::duplicate_registration_error);
+  EXPECT_EQ(tf::kernel::KernelManager::instance().size(), count);
+}
+
+TEST(KernelSubsystemRegistrationTest, InvalidRegistrationsAreRejected) {
+  auto signature = make_signature("kan45_phase3_invalid", "stub_impl_a");
+
+  signature.operation.clear();
+  EXPECT_THROW(tf::kernel::register_kernel(signature, &stub_sum),
+               tf::kernel::registration_error);
+
+  signature = make_signature("kan45_phase3_invalid", "stub_impl_a");
+  signature.implementation.clear();
+  EXPECT_THROW(tf::kernel::register_kernel(signature, &stub_sum),
+               tf::kernel::registration_error);
+
+  signature = make_signature("kan45_phase3_invalid", "stub_impl_a");
+  signature.input_dtypes.clear();
+  EXPECT_THROW(tf::kernel::register_kernel(signature, &stub_sum),
+               tf::kernel::registration_error);
+
+  signature = make_signature("kan45_phase3_invalid", "stub_impl_a");
+  EXPECT_THROW(tf::kernel::register_kernel(signature,
+                                           tf::kernel::kernel_invoker{}),
+               tf::kernel::registration_error);
 }
