@@ -113,3 +113,47 @@ TEST(KernelSubsystemRegistrationTest, InvalidRegistrationsAreRejected) {
                                            tf::kernel::kernel_invoker{}),
                tf::kernel::registration_error);
 }
+
+TEST(KernelSubsystemManagerTest, LookupFindsCompatibleCandidates) {
+  const auto impl_a = make_signature("kan45_phase4_lookup", "stub_impl_a");
+  const auto impl_b = make_signature("kan45_phase4_lookup", "stub_impl_b");
+  tf::kernel::register_kernel(impl_a, &stub_sum);
+  tf::kernel::register_kernel(impl_b, &stub_sum);
+
+  tf::kernel::kernel_request request{impl_a};
+  request.signature.implementation.clear();
+  auto candidates = tf::kernel::KernelManager::instance().find_candidates(request);
+  ASSERT_EQ(candidates.size(), 2u);
+  EXPECT_EQ(candidates[0].signature.implementation, "stub_impl_a");
+  EXPECT_EQ(candidates[1].signature.implementation, "stub_impl_b");
+
+  request.signature.implementation = "stub_impl_b";
+  candidates = tf::kernel::KernelManager::instance().find_candidates(request);
+  ASSERT_EQ(candidates.size(), 1u);
+  EXPECT_EQ(candidates[0].signature.implementation, "stub_impl_b");
+}
+
+TEST(KernelSubsystemManagerTest, LookupReportsNoMatch) {
+  const auto registered = make_signature("kan45_phase4_nomatch", "stub_impl_a");
+  tf::kernel::register_kernel(registered, &stub_sum);
+
+  tf::kernel::kernel_request request{registered};
+  request.signature.implementation = "stub_impl_missing";
+  EXPECT_TRUE(
+      tf::kernel::KernelManager::instance().find_candidates(request).empty());
+
+  request.signature = registered;
+  request.signature.dev = tf::kernel::device::cuda;
+  EXPECT_TRUE(
+      tf::kernel::KernelManager::instance().find_candidates(request).empty());
+
+  request = tf::kernel::kernel_request{registered};
+  request.signature.input_dtypes = {DataType::tf_float32, DataType::tf_float32};
+  EXPECT_TRUE(
+      tf::kernel::KernelManager::instance().find_candidates(request).empty());
+
+  request = tf::kernel::kernel_request{registered};
+  request.signature.operation = "kan45_phase4_unregistered";
+  EXPECT_TRUE(
+      tf::kernel::KernelManager::instance().find_candidates(request).empty());
+}

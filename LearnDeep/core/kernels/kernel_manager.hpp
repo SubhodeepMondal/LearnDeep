@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <mutex>
+#include <vector>
 
 namespace tf::kernel {
 
@@ -28,6 +29,15 @@ public:
   // kernel_signature is the unique key. Throws duplicate_registration_error on
   // collision.
   void register_kernel(const kernel_signature &signature, kernel_invoker invoker);
+
+  // Candidate discovery from a request. Exact match on operation, input and
+  // output dtypes, and device; an empty request implementation is a wildcard,
+  // otherwise the implementation kind must match exactly. GPU execution
+  // metadata is not part of capability matching (the Dispatcher validates it).
+  // Returns an empty vector when no registered implementation satisfies the
+  // request. Returned records are copies, so callers never hold an inventory
+  // lock while invoking an adapter.
+  std::vector<kernel_record> find_candidates(const kernel_request &request) const;
 
   bool contains(const kernel_signature &signature) const;
   std::size_t size() const;
