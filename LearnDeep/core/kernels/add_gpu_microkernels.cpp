@@ -20,7 +20,13 @@ namespace {
 void gpu_add_adapter(std::float64_t **ptr, const unsigned nDimA,
                      const unsigned *dimA, const unsigned nDimB,
                      const unsigned *dimB, const bool isBroadCast) {
-  gpu::gpu_mat_add_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
+  // The GPU interface uses double* (not std::float64_t/_Float64), matching the
+  // reinterpretation already used by the legacy dispatch path.
+  double *gpu_ptr[3] = {reinterpret_cast<double *>(ptr[0]),
+                        reinterpret_cast<double *>(ptr[1]),
+                        reinterpret_cast<double *>(ptr[2])};
+  gpu::gpu_mat_add_broadcast_f64(gpu_ptr, nDimA, dimA, nDimB, dimB,
+                                 isBroadCast);
 }
 
 // Register the GPU implementation only when the framework's selected device

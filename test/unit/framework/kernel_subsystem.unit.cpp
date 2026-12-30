@@ -1,13 +1,18 @@
 #include <api/kernel_api.h>
+#include <api/ops_api.h>
+#include <api/tensor.h>
 #include <core/kernels/kernel_dispatcher.hpp>
 #include <core/kernels/kernel_manager.hpp>
 #include <core/kernels/kernel_registration.hpp>
+#include <core/ops/kernelmanager.h>
 
 #include <gtest/gtest.h>
 
 #include <any>
+#include <array>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -251,3 +256,181 @@ TEST(KernelSubsystemDispatcherTest, PropagatesInvocationFailures) {
   EXPECT_THROW(tf::kernel::execute_kernel(request, args),
                tf::kernel::kernel_invocation_error);
 }
+
+TEST(KernelSubsystemDispatcherTest, RejectsGpuMetadataForCpuRequests) {
+  auto signature = make_signature("kan45_phase5_gpu_metadata", "stub_impl_a");
+  tf::kernel::register_kernel(signature, &stub_dispatch_alpha);
+
+  tf::kernel::kernel_request request{signature};
+  request.gpu = tf::kernel::gpu_kernel_signature{};
+  tf::kernel::kernel_arguments args;
+  args.push(3);
+  args.push(4);
+
+  stub_dispatch_calls = 0;
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::dispatch_error);
+  EXPECT_EQ(stub_dispatch_calls, 0);
+
+  signature.dev = tf::kernel::device::cuda;
+  tf::kernel::register_kernel(signature, &stub_dispatch_alpha);
+  request.signature = signature;
+  EXPECT_EQ(std::any_cast<int>(tf::kernel::execute_kernel(request, args)), 7);
+  EXPECT_EQ(stub_dispatch_calls, 1);
+}
+
+TEST(KernelSubsystemAddSliceTest, BuiltInAddRunsThroughRegistrationAndDispatch) {
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{
+          "add",
+          {DataType::tf_float64, DataType::tf_float64},
+          DataType::tf_float64,
+          tf::kernel::device::cpu,
+          ""},
+      std::nullopt};
+
+  const auto candidates =
+      tf::kernel::KernelManager::instance().find_candidates(request);
+  ASSERT_EQ(candidates.size(), 1u);
+  const KernelType setting = get_global_kernel();
+  const bool prefer_avx2 = setting == KernelType::AVX2 ||
+                           setting == KernelType::AUTO ||
+                           setting == KernelType::GPU ||
+                           setting == KernelType::AVX ||
+                           setting == KernelType::AVX512;
+  const bool expect_avx2 = prefer_avx2 && __builtin_cpu_supports("avx2");
+  EXPECT_EQ(candidates[0].signature.implementation,
+            expect_avx2 ? "avx2" : "cpu_scalar");
+
+  std::array<std::float64_t, 6> a{1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  std::array<std::float64_t, 6> b{10.0, 20.0, 30.0, 40.0, 50.0, 60.0};
+  std::array<std::float64_t, 6> out{};
+  std::float64_t *ptr[3] = {a.data(), b.data(), out.data()};
+  const unsigned dims[2] = {2, 3};
+
+  tf::kernel::kernel_arguments args;
+  args.push(ptr);
+  args.push(2u);
+  args.push(dims);
+  args.push(2u);
+  args.push(dims);
+  args.push(false);
+  EXPECT_NO_THROW(tf::kernel::execute_kernel(request, args));
+  for (std::size_t i = 0; i < out.size(); ++i)
+    EXPECT_DOUBLE_EQ(out[i], a[i] + b[i]);
+
+  // Broadcast path uses the same registered implementation.
+  std::array<std::float64_t, 2> b_broadcast{10.0, 20.0};
+  out.fill(0.0);
+  ptr[1] = b_broadcast.data();
+  const unsigned b_dims[2] = {2, 1};
+  tf::kernel::kernel_arguments broadcast_args;
+  broadcast_args.push(ptr);
+  broadcast_args.push(2u);
+  broadcast_args.push(dims);
+  broadcast_args.push(2u);
+  broadcast_args.push(b_dims);
+  broadcast_args.push(true);
+  EXPECT_NO_THROW(tf::kernel::execute_kernel(request, broadcast_args));
+  for (unsigned j = 0; j < 3; ++j)
+    for (unsigned i = 0; i < 2; ++i)
+      EXPECT_DOUBLE_EQ(out[i + j * 2], a[i + j * 2] + b_broadcast[i]);
+}
+
+TEST(KernelSubsystemAddSliceTest, UnsupportedRequestsFailBeforeKernelExecution) {
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{
+          "add",
+          {DataType::tf_float32, DataType::tf_float32},
+          DataType::tf_float32,
+          tf::kernel::device::cpu,
+          ""},
+      std::nullopt};
+  EXPECT_TRUE(
+      tf::kernel::KernelManager::instance().find_candidates(request).empty());
+
+  tf::kernel::kernel_arguments args;
+  int dummy = 0;
+  args.push(&dummy);
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::dispatch_error);
+
+#ifndef ENABLE_CUDA
+  request.signature.input_dtypes = {DataType::tf_float64, DataType::tf_float64};
+  request.signature.output_dtype = DataType::tf_float64;
+  request.signature.dev = tf::kernel::device::cuda;
+  EXPECT_THROW(tf::kernel::execute_kernel(request, args),
+               tf::kernel::dispatch_error);
+#endif
+}
+
+TEST(KernelSubsystemAddSliceTest, AddOpRetainsSemanticValidation) {
+  tf::tensor a, b;
+  a.tf_create(tf_float64, 2, 3);
+  b.tf_create(tf_float64, 4, 5);
+  EXPECT_THROW(tf::ops::add(a, b), std::invalid_argument);
+}
+
+namespace {
+
+tf::kernel::kernel_signature add_implementation_signature(
+    const std::string &implementation, tf::kernel::device dev) {
+  return tf::kernel::kernel_signature{
+      "add",
+      {DataType::tf_float64, DataType::tf_float64},
+      DataType::tf_float64,
+      dev,
+      implementation};
+}
+
+void expect_add_implementation_correct(const std::string &implementation,
+                                       tf::kernel::device dev) {
+  const auto signature = add_implementation_signature(implementation, dev);
+  EXPECT_TRUE(tf::kernel::KernelManager::instance().contains(signature));
+
+  std::array<std::float64_t, 6> a{1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  std::array<std::float64_t, 6> b{10.0, 20.0, 30.0, 40.0, 50.0, 60.0};
+  std::array<std::float64_t, 6> out{};
+  std::float64_t *ptr[3] = {a.data(), b.data(), out.data()};
+  const unsigned dims[2] = {2, 3};
+
+  tf::kernel::kernel_request request{signature, std::nullopt};
+  tf::kernel::kernel_arguments args;
+  args.push(ptr);
+  args.push(2u);
+  args.push(dims);
+  args.push(2u);
+  args.push(dims);
+  args.push(false);
+  EXPECT_NO_THROW(tf::kernel::execute_kernel(request, args));
+  for (std::size_t i = 0; i < out.size(); ++i)
+    EXPECT_DOUBLE_EQ(out[i], a[i] + b[i]);
+}
+
+} // namespace
+
+TEST(KernelSubsystemAddSliceTest, ScalarCpuAddIsCorrectWhenRegistered) {
+  const auto signature =
+      add_implementation_signature("cpu_scalar", tf::kernel::device::cpu);
+  if (!tf::kernel::KernelManager::instance().contains(signature))
+    GTEST_SKIP() << "scalar CPU add is not registered for this kernel setting";
+  expect_add_implementation_correct("cpu_scalar", tf::kernel::device::cpu);
+}
+
+TEST(KernelSubsystemAddSliceTest, Avx2AddIsCorrectWhenRegistered) {
+  const auto signature =
+      add_implementation_signature("avx2", tf::kernel::device::cpu);
+  if (!tf::kernel::KernelManager::instance().contains(signature))
+    GTEST_SKIP() << "AVX2 add is not registered for this kernel/CPU";
+  expect_add_implementation_correct("avx2", tf::kernel::device::cpu);
+}
+
+#ifdef ENABLE_CUDA
+TEST(KernelSubsystemAddSliceTest, GpuAddIsCorrectWhenRegistered) {
+  const auto signature =
+      add_implementation_signature("gpu", tf::kernel::device::cuda);
+  if (!tf::kernel::KernelManager::instance().contains(signature))
+    GTEST_SKIP() << "GPU add is not registered for this kernel setting";
+  expect_add_implementation_correct("gpu", tf::kernel::device::cuda);
+}
+#endif
