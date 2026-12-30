@@ -50,6 +50,9 @@ set(COMBINED_RESORCES
 
     utility/initializers.hpp
     utility/initializers.cpp
+
+    kernels/kernel_signatures.hpp
+    kernels/gpu_kernel_signature.hpp
 )
 
 add_library(core SHARED ${COMBINED_RESORCES})
