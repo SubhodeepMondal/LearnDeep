@@ -1,17 +1,13 @@
-#include <api/ops_api.h>
+#include <cstddef>
 #include <iterator>
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <string>
 
 // Library Headers
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
-#include <core/ops/opskernel.h>
-
+#include "broadcast_validation.hpp"
 #include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
-#include "broadcast_validation.hpp"
+#include "opskernel.h"
+#include <api/kernel_api.h>
 
 REGISTER_OPS(tf::ops::type::div,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -189,12 +185,29 @@ Opsdiv::getOutgoingGradientTensor(TensorBase *gradient_input) {
 void Opsdiv::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  (void)ptr;
-  const tf::dispatch::device dev =
+  const tf::dispatch::device legacy_dev =
       (inputs[0]->getDataType() == DataType::tf_float64)
           ? tf::dispatch::selected_device()
           : tf::dispatch::device::cpu;
-  tf::dispatch::run_div(inputs[0], inputs[1], output,
-                        tf::dispatch::binary_context{nDimA, dimA, nDimB, dimB,
-                                                     isBroadCast, dev});
+  const tf::kernel::device dev = (legacy_dev == tf::dispatch::device::cuda)
+                                     ? tf::kernel::device::cuda
+                                     : tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{
+          std::string(tf::ops::type::div),
+          {inputs[0]->getDataType(), inputs[1]->getDataType()},
+          output->getDataType(),
+          dev,
+          ""},
+      std::nullopt};
+
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(nDimA);
+  arguments.push(dimA);
+  arguments.push(nDimB);
+  arguments.push(dimB);
+  arguments.push(isBroadCast);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }
