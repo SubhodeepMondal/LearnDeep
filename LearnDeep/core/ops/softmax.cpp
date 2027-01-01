@@ -1,13 +1,11 @@
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include <api/kernel_api.h>
 #include <api/ops_api.h>
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::softmax,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -217,60 +215,32 @@ Opssoftmax::getIncomingGradientTensor(TensorBase *tensor) {
 }
 
 void Opssoftmax::kernel_dispatch(std::float64_t *const *const ptr,
-                                 unsigned const axis, unsigned const axis_len,
-                                 unsigned const inner_stride,
-                                 unsigned const outer_stride) {
-  KernelType kernel = get_global_kernel();
+                                 unsigned axis, unsigned vector_length,
+                                 unsigned inner_stride, unsigned outer_stride) {
+  // The existing kernel signature takes (ptr, axis, vector_length, inner_stride, outer_stride).
+  // We pass ptr as std::float64_t** (const-cast only for adapter transport; kernel doesn't modify pointer).
+  std::float64_t **m_ptr = const_cast<std::float64_t **>(ptr);
+
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  switch (kernel) {
-  case KernelType::GPU: {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_softmax_f64(d_arr, axis, axis_len, inner_stride, outer_stride);
-    break;
-  }
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_softmax_f64(ptr, axis, axis_len, inner_stride, outer_stride);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__msoftmax(ptr, axis, axis_len, inner_stride, outer_stride);
-    break;
-  case KernelType::AUTO:
-  default: {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_softmax_f64(d_arr, axis, axis_len, inner_stride, outer_stride);
-    break;
-  }
-  }
-#else
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_softmax_f64(ptr, axis, axis_len, inner_stride, outer_stride);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__msoftmax(ptr, axis, axis_len, inner_stride, outer_stride);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_softmax_f64(ptr, axis, axis_len, inner_stride, outer_stride);
-    } else {
-      cpu::__msoftmax(ptr, axis, axis_len, inner_stride, outer_stride);
-    }
-    break;
-  }
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
+  else req_dev = tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::softmax),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(m_ptr);
+  arguments.push(axis);
+  arguments.push(vector_length);
+  arguments.push(inner_stride);
+  arguments.push(outer_stride);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

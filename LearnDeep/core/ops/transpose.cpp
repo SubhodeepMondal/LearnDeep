@@ -1,13 +1,11 @@
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
+#include <api/kernel_api.h>
 #include <api/ops_api.h>
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::transpose,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -134,33 +132,23 @@ TensorBase *Opstranspose::getOutgoingGradientTensor(
 // }
 
 void Opstranspose::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-  KernelType kernel = get_global_kernel();
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  switch (kernel) {
-  case KernelType::GPU: {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_transpose_f64(d_arr, arr);
-    break;
-  }
-  case KernelType::AVX2:
-  case KernelType::CPU_SCALAR:
-    cpu::__mtiled_transpose(ptr, arr);
-    break;
-  case KernelType::AUTO:
-  default: {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_transpose_f64(d_arr, arr);
-    break;
-  }
-  }
-#else
-  if (kernel == KernelType::GPU) {
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-  }
-  cpu::__mtiled_transpose(ptr, arr);
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
+  else req_dev = tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::transpose),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(arr);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }
