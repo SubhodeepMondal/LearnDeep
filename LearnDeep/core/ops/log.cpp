@@ -1,13 +1,12 @@
 #include "opskernel.h"
+#include <cstddef>
+#include <string>
+
+#include <api/kernel_api.h>
 #include <api/ops_api.h>
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
 
 // Library Headers
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::log,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -172,46 +171,31 @@ Opslog::getOutgoingGradientTensor(TensorBase *gradient_input) {
 }
 
 void Opslog::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-  KernelType kernel = get_global_kernel();
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  switch (kernel) {
-  case KernelType::GPU: {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_log_f64(d_arr, arr);
-    break;
-  }
-  case KernelType::AVX2:
-    if (!this->warning_handled) {
-      std::cerr << "AVX2 kernel requested but, log has no AVX2 "
-                   "implementation, falling back to CPU kernel\n";
-      this->warning_handled = true;
-    }
-  case KernelType::CPU_SCALAR:
-  case KernelType::AUTO:
-  default:
-    cpu::__mlog(ptr, arr);
-    break;
-  }
-#else
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-  case KernelType::AVX2:
-    if (!this->warning_handled) {
-      std::cerr << "AVX2 kernel requested but, log has no AVX2 "
-                   "implementation, falling back to CPU kernel\n";
-      this->warning_handled = true;
-    }
-  case KernelType::CPU_SCALAR:
-    cpu::__mlog(ptr, arr);
-    break;
-  case KernelType::AUTO:
-  default:
-    cpu::__mlog(ptr, arr);
-    break;
-  }
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
+  // Legacy: AVX2 requested but no AVX2 log impl -> fell back to CPU.
+  // We request CPU device; dispatcher will pick cpu_scalar (only CPU impl registered).
+  // For GPU requested, request cuda device.
+  (void)kt;
+  if (get_global_kernel() == KernelType::GPU) req_dev = tf::kernel::device::cuda;
+#ifdef ENABLE_CUDA
+  else if (get_global_kernel() == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
+#endif
+  else req_dev = tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::log),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(arr);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

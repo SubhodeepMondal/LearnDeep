@@ -65,6 +65,9 @@ set(COMBINED_RESORCES
     kernels/binary_cpu_microkernels.cpp
     kernels/binary_avx2_microkernels.cpp
     kernels/binary_gpu_microkernels.cpp
+    kernels/unary_cpu_microkernels.cpp
+    kernels/unary_avx2_microkernels.cpp
+    kernels/unary_gpu_microkernels.cpp
 )
 
 add_library(core SHARED ${COMBINED_RESORCES})

@@ -1,18 +1,15 @@
-#ifdef ENABLE_CUDA
-#include <api/ops_api.h>
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
+#include <api/ops_api.h>
 // Thirdparty header
 #include <absl/log/log.h>
 
 // Tensor headers
 
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 #include <core/ops/opskernel.h>
-#include <core/ops/kernel_dispatch.hpp>
+#include <api/kernel_api.h>
 
 REGISTER_OPS(tf::ops::type::greater_than_zero,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -20,19 +17,32 @@ REGISTER_OPS(tf::ops::type::greater_than_zero,
              });
 
 void Opsgreaterthanzero::compute() {
-  unsigned nElem = 1;
-  for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
-    nElem *= this->inputs[0]->getDimensions()[i];
-  const tf::dispatch::device dev =
-      (this->inputs[0]->getDataType() == DataType::tf_float64)
-          ? tf::dispatch::selected_device()
-          : tf::dispatch::device::cpu;
-  tf::dispatch::unary_context ctx{
-      this->inputs[0]->getNoOfDimensions(),
-      this->inputs[0]->getDimensions(),
-      nElem,
-      dev};
-  tf::dispatch::run_greater_than_zero(this->inputs[0], this->output, ctx);
+  std::float64_t *ptr[2] = {float64_data(inputs[0]), float64_data(output)};
+  const unsigned nDim = this->inputs[0]->getNoOfDimensions();
+  const unsigned *dims = this->inputs[0]->getDimensions();
+
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  if (this->inputs[0]->getDataType() == DataType::tf_float64) {
+    const KernelType kt = get_global_kernel();
+    // Legacy behavior: GTZ had no GPU implementation; GPU/AUTO fell back to AVX2/CPU.
+    // So we keep request on CPU (dispatcher picks avx2/cpu_scalar by preference).
+    (void)kt;
+    req_dev = tf::kernel::device::cpu;
+  }
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::greater_than_zero),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(nDim);
+  arguments.push(dims);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }
 void Opsgreaterthanzero::initializeinputs(TensorBase **inputs) {
   this->inputs.push_back(inputs[0]);
@@ -71,40 +81,7 @@ TensorBase *Opsgreaterthanzero::getOutgoingGradientTensor(
 void Opsgreaterthanzero::kernel_dispatch(std::float64_t **ptr,
                                          const unsigned nDim,
                                          unsigned const *dims) {
-
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
-#endif
-
-  switch (kernel) {
-
-  case KernelType::GPU:
-    if (!this->warning_handled) {
-      std::cerr << "GPU kernel requested but greater_than_zero has no GPU "
-                   "implementation, falling back to AVX2 kernel\n";
-      this->warning_handled = true;
-    }
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_greater_than_zero_f64(ptr, const_cast<unsigned *>(dims), nDim);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__mgreaterthanzero(ptr, dims, nDim);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_greater_than_zero_f64(ptr, const_cast<unsigned *>(dims), nDim);
-    } else {
-      cpu::__mgreaterthanzero(ptr, dims, nDim);
-    }
-    break;
-  }
+  (void)ptr; (void)nDim; (void)dims;
+  // Legacy entry point retained for compatibility; execution is routed through
+  // tf::kernel::execute_kernel in compute().
 }
