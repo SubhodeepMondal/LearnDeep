@@ -289,18 +289,29 @@ TEST(KernelSubsystemAddSliceTest, BuiltInAddRunsThroughRegistrationAndDispatch) 
           ""},
       std::nullopt};
 
+  // All compiled/runtime-supported CPU implementations are registered;
+  // selection is evaluated at dispatch time based on backend preference.
   const auto candidates =
       tf::kernel::KernelManager::instance().find_candidates(request);
-  ASSERT_EQ(candidates.size(), 1u);
-  const KernelType setting = get_global_kernel();
-  const bool prefer_avx2 = setting == KernelType::AVX2 ||
-                           setting == KernelType::AUTO ||
-                           setting == KernelType::GPU ||
-                           setting == KernelType::AVX ||
-                           setting == KernelType::AVX512;
-  const bool expect_avx2 = prefer_avx2 && __builtin_cpu_supports("avx2");
-  EXPECT_EQ(candidates[0].signature.implementation,
-            expect_avx2 ? "avx2" : "cpu_scalar");
+  ASSERT_FALSE(candidates.empty());
+  const bool avx2_available = __builtin_cpu_supports("avx2");
+  EXPECT_TRUE(tf::kernel::KernelManager::instance().contains(
+      tf::kernel::kernel_signature{"add",
+                                   {DataType::tf_float64, DataType::tf_float64},
+                                   DataType::tf_float64,
+                                   tf::kernel::device::cpu,
+                                   "cpu_scalar"}));
+  if (avx2_available) {
+    EXPECT_TRUE(tf::kernel::KernelManager::instance().contains(
+        tf::kernel::kernel_signature{"add",
+                                     {DataType::tf_float64, DataType::tf_float64},
+                                     DataType::tf_float64,
+                                     tf::kernel::device::cpu,
+                                     "avx2"}));
+    ASSERT_EQ(candidates.size(), 2u);
+  } else {
+    ASSERT_EQ(candidates.size(), 1u);
+  }
 
   std::array<std::float64_t, 6> a{1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
   std::array<std::float64_t, 6> b{10.0, 20.0, 30.0, 40.0, 50.0, 60.0};

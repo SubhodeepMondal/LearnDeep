@@ -20,17 +20,12 @@ void avx2_add_adapter(std::float64_t **ptr, const unsigned nDimA,
   avx2::avx2_add_broadcast_f64(ptr, nDimA, dimA, nDimB, dimB, isBroadCast);
 }
 
-// Register the AVX2 implementation when allowed by the framework's backend
-// setting and supported at runtime by this CPU.
+// Register the AVX2 implementation whenever this CPU supports AVX2. Runtime
+// backend preference is evaluated at dispatch time (Phase 9), not during
+// registration.
 const bool avx2_add_registration = [] {
-  const KernelType setting = get_global_kernel();
-  const bool prefer_avx2 =
-      setting == KernelType::AVX2 || setting == KernelType::AUTO ||
-      setting == KernelType::GPU || setting == KernelType::AVX ||
-      setting == KernelType::AVX512;
-  if (!prefer_avx2 || !__builtin_cpu_supports("avx2"))
+  if (!__builtin_cpu_supports("avx2"))
     return false;
-
   static const kernel_registrar registrar{
       kernel_signature{"add",
                        {DataType::tf_float64, DataType::tf_float64},

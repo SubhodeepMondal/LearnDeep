@@ -29,20 +29,15 @@ void gpu_add_adapter(std::float64_t **ptr, const unsigned nDimA,
                                  isBroadCast);
 }
 
-// Register the GPU implementation only when the framework's selected device
-// is CUDA; this keeps registration consistent with the existing backend policy.
-const bool gpu_add_registration = [] {
-  if (tf::dispatch::selected_device() != tf::dispatch::device::cuda)
-    return false;
-  static const kernel_registrar registrar{
-      kernel_signature{"add",
-                       {DataType::tf_float64, DataType::tf_float64},
-                       DataType::tf_float64,
-                       device::cuda,
-                       "gpu"},
-      &gpu_add_adapter};
-  return true;
-}();
+// Register the GPU implementation whenever a CUDA build is available.
+// Runtime device selection remains an execution-time concern (Phase 9).
+const kernel_registrar gpu_add_registration{
+    kernel_signature{"add",
+                     {DataType::tf_float64, DataType::tf_float64},
+                     DataType::tf_float64,
+                     device::cuda,
+                     "gpu"},
+    &gpu_add_adapter};
 
 } // namespace
 
