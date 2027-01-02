@@ -1,13 +1,11 @@
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
 // Library Headers
-#include "opskernel.h"
-#include <api/ops_api.h>
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
+#include "opskernel.h"
+#include <api/kernel_api.h>
+#include <api/ops_api.h>
 
 REGISTER_OPS(tf::ops::type::sqrt,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -98,42 +96,23 @@ void Opssqrt::printoutput() {
 }
 
 void Opssqrt::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-  switch (get_global_kernel()) {
-  case KernelType::CPU_SCALAR:
-    cpu::__msqrt(ptr, arr);
-    return;
-  case KernelType::AVX2:
-    if (!__builtin_cpu_supports("avx2"))
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    avx2::avx2_sqrt_f64(ptr, arr);
-    return;
-  case KernelType::GPU:
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_sqrt_f64(d_arr, arr);
-    return;
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-    {
-      double *d_arr[2];
-      d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-      d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-      gpu::gpu_mat_sqrt_f64(d_arr, arr);
-      return;
-    }
-#else
-    if (__builtin_cpu_supports("avx2"))
-      avx2::avx2_sqrt_f64(ptr, arr);
-    else
-      cpu::__msqrt(ptr, arr);
-#endif
-  }
+  else req_dev = tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::sqrt),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(arr);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

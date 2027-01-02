@@ -1,13 +1,13 @@
 #include "opskernel.h"
 #include <api/ops_api.h>
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
 // Library Headers
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
+#include "opskernel.h"
+#include <api/kernel_api.h>
+#include <api/ops_api.h>
 
 REGISTER_OPS(tf::ops::type::scale,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -194,59 +194,23 @@ Opsscale::getAllOutgoingGradientTensors() {
   return grads;
 }
 void Opsscale::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-  KernelType kernel = get_global_kernel();
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  switch (kernel) {
-  case KernelType::GPU: {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_scale_f64(d_arr, arr);
-    break;
-  }
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_scale_f64(ptr, arr);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mscalermul(ptr, arr);
-    break;
-  case KernelType::AUTO:
-  default: {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-    gpu::gpu_mat_scale_f64(d_arr, arr);
-    break;
-  }
-  }
-#else
-  switch (kernel) {
-  case KernelType::GPU:
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_scale_f64(ptr, arr);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-  case KernelType::CPU_SCALAR:
-    cpu::__mscalermul(ptr, arr);
-    break;
-  case KernelType::AUTO:
-  default:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_scale_f64(ptr, arr);
-    } else {
-      cpu::__mscalermul(ptr, arr);
-    }
-    break;
-  }
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
+  else req_dev = tf::kernel::device::cpu;
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::scale),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(arr);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

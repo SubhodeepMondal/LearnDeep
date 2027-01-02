@@ -315,8 +315,6 @@ class Opspower : public Ops {
   TensorBase
       *outgoing_gradients[1]; // d/dx * z' outgoing gradient for previous ops
 
-  void kernel_dispatch(std::float64_t **ptr, const unsigned *nDimA,
-                       const unsigned dimA);
 
 public:
   Opspower() = default;

@@ -1,12 +1,12 @@
 #include "kernel_dispatch.hpp"
 
 #ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
+#include <core/kernels/las/gpu_interface.cuh>
 #endif
 
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
+#include <core/kernels/las/CPULibrary.h>
+#include <core/kernels/las/avx2_micro_kernels.h>
 
 #include <mutex>
 #include <string>

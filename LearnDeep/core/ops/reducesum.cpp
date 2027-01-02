@@ -1,17 +1,14 @@
 #include "opskernel.h"
+#include <cstddef>
 #include <string>
+#include <api/kernel_api.h>
 #include <api/ops_api.h>
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
 
 // Thirdparty Library
 #include <absl/log/log.h>
 
 // Library Headers
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 
 // standard Libery
 #include <algorithm>
@@ -245,56 +242,23 @@ TensorBase *Opsreducesum::getOutgoingGradientTensor(
 }
 
 void Opsreducesum::kernel_dispatch(std::float64_t **ptr, unsigned *arr) {
-  KernelType kernel = get_global_kernel();
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  const KernelType kt = get_global_kernel();
+  if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
 #ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
+  else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
 #endif
+  else req_dev = tf::kernel::device::cpu;
 
-  switch (kernel) {
-
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_reduce_sum_f64(d_arr, arr);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_reduce_sum_f64(ptr, arr);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__mreducesum(ptr, arr);
-    break;
-
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_reduce_sum_f64(d_arr, arr);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_reduce_sum_f64(ptr, arr);
-    } else {
-      cpu::__mreducesum(ptr, arr);
-    }
-#endif
-  break;
-  }
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::reducesum),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(arr);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

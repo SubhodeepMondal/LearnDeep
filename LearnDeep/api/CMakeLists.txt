@@ -12,6 +12,7 @@ add_library(tensor_api SHARED
     layer_api.cpp
     callback_api.hpp
     callback_api.cpp
+    kernel_api.h
 )
 
 target_include_directories(tensor_api PUBLIC ${CMAKE_SOURCE_DIR})

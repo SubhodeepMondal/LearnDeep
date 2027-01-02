@@ -10,8 +10,8 @@
 #include "gpu_interface.cuh"
 #include "gpu_micro_kernels.cuh"
 #include <absl/log/log.h>
-#include <core/LAS/gpu_interface.cuh>
-#include <core/LAS/gpu_micro_kernels.cuh>
+#include <core/kernels/las/gpu_interface.cuh>
+#include <core/kernels/las/gpu_micro_kernels.cuh>
 
 void gpu::gpu_mat_add_f64(double **ptr, unsigned *arr) {
 

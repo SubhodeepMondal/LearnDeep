@@ -1,7 +1,4 @@
-#ifdef ENABLE_CUDA
 #include <api/ops_api.h>
-#include <core/LAS/gpu_interface.cuh>
-#endif
 
 // Thirdparty header
 #include <absl/log/log.h>
@@ -10,8 +7,6 @@
 // Tensor headers
 
 #include "kernelmanager.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 #include <core/ops/opskernel.h>
 
 REGISTER_OPS(tf::ops::type::pow,
@@ -204,65 +199,4 @@ Opspower::getAllOutgoingGradientTensors() {
   std::vector<TensorBase *> gradient_tensors;
   gradient_tensors.push_back(outgoing_gradients[0]);
   return gradient_tensors;
-}
-
-void Opspower::kernel_dispatch(std::float64_t **ptr, const unsigned *DimA,
-                               const unsigned ndimA) {
-
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
-#endif
-
-  switch (kernel) {
-
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-
-    gpu::gpu_mat_hadamard_mul_f64(d_arr, DimA, ndimA);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_f64(ptr, DimA);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__melementwisemul(ptr, DimA);
-    break;
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[3];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    d_arr[2] = reinterpret_cast<double *>(ptr[2]);
-
-    gpu::gpu_mat_hadamard_mul_f64(d_arr, DimA, ndimA);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_mul_f64(ptr, DimA);
-    } else {
-      cpu::__melementwisemul(ptr, DimA);
-    }
-#endif
-  break;
-  }
 }

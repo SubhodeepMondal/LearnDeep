@@ -1,17 +1,11 @@
-#include <cctype>
 #include <cstddef>
-#include <elf.h>
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <string>
 
 // Library Headers
 #include "broadcast_validation.hpp"
-#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "opskernel.h"
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
+#include <api/kernel_api.h>
 
 REGISTER_OPS(tf::ops::type::add,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -201,15 +195,36 @@ Opsadd::getIncomingGradientTensor(TensorBase *tensor) {
 void Opsadd::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
                              const unsigned *dimA, const unsigned nDimB,
                              const unsigned *dimB, const bool isBroadCast) {
-  const tf::dispatch::device dev =
-      (inputs[0]->getDataType() == DataType::tf_float64)
-          ? tf::dispatch::selected_device()
-          : tf::dispatch::device::cpu;
+  // Operation semantics (shape, broadcasting, dtype) are validated by
+  // initializeinputs() and compute(). This Op only formulates the execution
+  // request; implementation resolution happens in the public kernel API.
+  tf::kernel::device dev = tf::kernel::device::cpu;
+  if (inputs[0]->getDataType() == DataType::tf_float64) {
+    const KernelType kt = get_global_kernel();
+    if (kt == KernelType::GPU)
+      dev = tf::kernel::device::cuda;
+#ifdef ENABLE_CUDA
+    else if (kt == KernelType::AUTO)
+      dev = tf::kernel::device::cuda;
+#endif
+  }
 
-  // Runtime dtype-validated dispatch into the templated add kernel
-  // (explicit float64 specialization selects the optimized backend).
-  tf::dispatch::run_add(inputs[0], inputs[1], output,
-                        tf::dispatch::add_context{nDimA, dimA, nDimB, dimB,
-                                                  isBroadCast, dev},
-                        tf::ops::type::add);
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{
+          std::string(tf::ops::type::add),
+          {inputs[0]->getDataType(), inputs[1]->getDataType()},
+          output->getDataType(),
+          dev,
+          ""},
+      std::nullopt};
+
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(nDimA);
+  arguments.push(dimA);
+  arguments.push(nDimB);
+  arguments.push(dimB);
+  arguments.push(isBroadCast);
+
+  (void)tf::kernel::execute_kernel(request, arguments);
 }

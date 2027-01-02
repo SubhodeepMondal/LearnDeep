@@ -1,6 +1,5 @@
-#ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#endif
+#include <cstddef>
+#include <string>
 
 // Thirdparty header
 #include <absl/log/log.h>
@@ -8,10 +7,8 @@
 // Library Headers
 #include "kernelmanager.h"
 #include "opskernel.h"
-#include "kernel_dispatch.hpp"
+#include <api/kernel_api.h>
 #include <api/ops_api.h>
-#include <core/LAS/CPULibrary.h>
-#include <core/LAS/avx2_micro_kernels.h>
 
 REGISTER_OPS(tf::ops::type::relu,
              [](const tf::ops::config &) -> tf::ops::behavior * {
@@ -19,19 +16,49 @@ REGISTER_OPS(tf::ops::type::relu,
              });
 
 void Opsrelu::compute() {
-  unsigned nElem = 1;
-  for (unsigned i = 0; i < this->inputs[0]->getNoOfDimensions(); ++i)
-    nElem *= this->inputs[0]->getDimensions()[i];
-  const tf::dispatch::device dev =
-      (this->inputs[0]->getDataType() == DataType::tf_float64)
-          ? tf::dispatch::selected_device()
-          : tf::dispatch::device::cpu;
-  tf::dispatch::unary_context ctx{
-      this->inputs[0]->getNoOfDimensions(),
-      this->inputs[0]->getDimensions(),
-      nElem,
-      dev};
-  tf::dispatch::run_relu(this->inputs[0], this->output, ctx);
+  std::float64_t *ptr[2] = {float64_data(inputs[0]), float64_data(output)};
+  const unsigned nDim = this->inputs[0]->getNoOfDimensions();
+  const unsigned *dims = this->inputs[0]->getDimensions();
+
+  // Device selection preserves existing semantics: float64 follows the
+  // framework-selected device; others fall back to CPU.
+  // (Legacy dispatch enforced this; we keep it here at the Op boundary.)
+  const tf::kernel::device dev = tf::kernel::device::cpu;
+#ifdef ENABLE_CUDA
+  // Mirror legacy behavior: selected_device() chooses CUDA for GPU/AUTO.
+  // We consult the legacy selector via kernel_dispatch's selected_device logic
+  // indirectly by checking global kernel setting through the dispatcher policy.
+#endif
+  // Use legacy device selector semantics through tf::kernel dispatch policy:
+  // request cpu by default; for float64 honor global preference by asking
+  // dispatcher to pick among registered impls for the requested device.
+  // To preserve old behavior (GPU preference -> cuda) we map via global setting.
+  tf::kernel::device req_dev = tf::kernel::device::cpu;
+  if (this->inputs[0]->getDataType() == DataType::tf_float64) {
+    // selected_device() semantics: GPU/AUTO(with CUDA)->cuda, else cpu.
+    // We replicate minimal mapping without importing LAS dispatch.
+    // get_global_kernel() is available via kernelmanager.h.
+    const KernelType kt = get_global_kernel();
+    if (kt == KernelType::GPU) req_dev = tf::kernel::device::cuda;
+#ifdef ENABLE_CUDA
+    else if (kt == KernelType::AUTO) req_dev = tf::kernel::device::cuda;
+#endif
+    else req_dev = tf::kernel::device::cpu;
+  }
+
+  tf::kernel::kernel_request request{
+      tf::kernel::kernel_signature{std::string(tf::ops::type::relu),
+                                   {inputs[0]->getDataType()},
+                                   output->getDataType(),
+                                   req_dev,
+                                   ""},
+      std::nullopt};
+
+  tf::kernel::kernel_arguments arguments;
+  arguments.push(ptr);
+  arguments.push(nDim);
+  arguments.push(dims);
+  (void)tf::kernel::execute_kernel(request, arguments);
 }
 
 void Opsrelu::addGradGraph(Graph *gradient_graph) {
@@ -156,57 +183,7 @@ std::vector<TensorBase *> Opsrelu::getAllOutgoingGradientTensors() {
 
 void Opsrelu::kernel_dispatch(std::float64_t **ptr, const unsigned nDim,
                               unsigned const *arr) {
-
-  KernelType kernel = get_global_kernel();
-#ifdef ENABLE_CUDA
-  bool gpu_available = true;
-#else
-  bool gpu_available = false;
-#endif
-
-  switch (kernel) {
-
-  case KernelType::GPU:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_relu_f64(d_arr, nDim, arr);
-  }
-#else
-    throw std::runtime_error("GPU kernel requested but CUDA not enabled");
-#endif
-  break;
-
-  case KernelType::AVX2:
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_relu_f64(ptr, nDim, arr);
-    } else {
-      throw std::runtime_error("AVX2 not supported on this CPU");
-    }
-    break;
-
-  case KernelType::CPU_SCALAR:
-    cpu::__mrelu(ptr, nDim, arr);
-    break;
-
-  case KernelType::AUTO:
-  default:
-#ifdef ENABLE_CUDA
-  {
-    double *d_arr[2];
-    d_arr[0] = reinterpret_cast<double *>(ptr[0]);
-    d_arr[1] = reinterpret_cast<double *>(ptr[1]);
-    gpu::gpu_mat_relu_f64(d_arr, nDim, arr);
-  }
-#else
-    if (__builtin_cpu_supports("avx2")) {
-      avx2::avx2_relu_f64(ptr, nDim, arr);
-    } else {
-      cpu::__mrelu(ptr, nDim, arr);
-    }
-#endif
-  break;
-  }
+  (void)ptr; (void)nDim; (void)arr;
+  // Legacy entry point retained for compatibility; execution is routed through
+  // tf::kernel::execute_kernel in compute().
 }
