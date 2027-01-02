@@ -43,10 +43,10 @@ set(COMBINED_RESORCES
     framework/NDynamicArray.tpp
 
 
-    LAS/CPULibrary.h
-    LAS/CPULibrary.cpp
-    LAS/avx2_micro_kernels.h
-    LAS/avx2_micro_kernels.cpp
+    kernels/las/CPULibrary.h
+    kernels/las/CPULibrary.cpp
+    kernels/las/avx2_micro_kernels.h
+    kernels/las/avx2_micro_kernels.cpp
 
     utility/initializers.hpp
     utility/initializers.cpp
@@ -93,10 +93,10 @@ if(ENABLE_CUDA AND CMAKE_CUDA_COMPILER)
     add_compile_definitions(-DENABLE_CUDA)
 
     add_library(gpu SHARED
-        LAS/gpu_interface.cuh
-        LAS/gpu_interface.cu
-        LAS/gpu_micro_kernels.cuh
-        LAS/gpu_micro_kernels.cu
+        kernels/las/gpu_interface.cuh
+        kernels/las/gpu_interface.cu
+        kernels/las/gpu_micro_kernels.cuh
+        kernels/las/gpu_micro_kernels.cu
     )
 
     # Enable separate compilation for nested kernel launches

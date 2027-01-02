@@ -4,7 +4,7 @@
 #include <core/kernels/kernel_registration.hpp>
 
 #ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
+#include <core/kernels/las/gpu_interface.cuh>
 #endif
 
 #include <stdfloat>

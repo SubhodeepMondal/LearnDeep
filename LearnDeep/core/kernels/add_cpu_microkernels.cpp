@@ -1,10 +1,10 @@
 // Registration of the existing scalar CPU add microkernel.
 // No new kernel math is introduced here: the adapter forwards directly to
-// cpu::__madd_broadcast in <core/LAS/CPULibrary.h>.
+// cpu::__madd_broadcast in <core/kernels/las/CPULibrary.h>.
 
 #include <core/kernels/kernel_registration.hpp>
 
-#include <core/LAS/CPULibrary.h>
+#include <core/kernels/las/CPULibrary.h>
 #include <core/ops/kernelmanager.h>
 
 #include <stdfloat>

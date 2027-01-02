@@ -3,7 +3,7 @@
 
 #include <core/kernels/kernel_registration.hpp>
 
-#include <core/LAS/avx2_micro_kernels.h>
+#include <core/kernels/las/avx2_micro_kernels.h>
 
 #include <stdfloat>
 

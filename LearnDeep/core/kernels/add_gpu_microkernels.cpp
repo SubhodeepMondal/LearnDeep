@@ -1,12 +1,11 @@
 // Registration of the existing GPU add microkernel.
 // No new kernel math is introduced here: the adapter forwards directly to the
-// existing implementation in <core/LAS/gpu_interface.cuh> when CUDA is built.
+// existing implementation in <core/kernels/las/gpu_interface.cuh> when CUDA is built.
 
 #include <core/kernels/kernel_registration.hpp>
 
 #ifdef ENABLE_CUDA
-#include <core/LAS/gpu_interface.cuh>
-#include <core/ops/kernel_dispatch.hpp>
+#include <core/kernels/las/gpu_interface.cuh>
 #endif
 
 #include <stdfloat>

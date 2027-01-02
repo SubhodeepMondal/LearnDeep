@@ -3,7 +3,7 @@
 
 #include <core/kernels/kernel_registration.hpp>
 
-#include <core/LAS/CPULibrary.h>
+#include <core/kernels/las/CPULibrary.h>
 
 #include <stdfloat>
 #include <string>

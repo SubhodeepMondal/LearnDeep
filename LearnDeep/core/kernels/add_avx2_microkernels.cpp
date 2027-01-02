@@ -1,10 +1,10 @@
 // Registration of the existing AVX2 add microkernel.
 // No new kernel math is introduced here: the adapter forwards directly to
-// avx2::avx2_add_broadcast_f64 in <core/LAS/avx2_micro_kernels.h>.
+// avx2::avx2_add_broadcast_f64 in <core/kernels/las/avx2_micro_kernels.h>.
 
 #include <core/kernels/kernel_registration.hpp>
 
-#include <core/LAS/avx2_micro_kernels.h>
+#include <core/kernels/las/avx2_micro_kernels.h>
 #include <core/ops/kernelmanager.h>
 
 #include <stdfloat>

@@ -3,7 +3,6 @@
 
 // Library Headers
 #include "broadcast_validation.hpp"
-#include "kernel_dispatch.hpp"
 #include "kernelmanager.h"
 #include "opskernel.h"
 #include <api/kernel_api.h>
@@ -199,13 +198,16 @@ void Opsadd::kernel_dispatch(std::float64_t **ptr, const unsigned nDimA,
   // Operation semantics (shape, broadcasting, dtype) are validated by
   // initializeinputs() and compute(). This Op only formulates the execution
   // request; implementation resolution happens in the public kernel API.
-  const tf::dispatch::device legacy_dev =
-      (inputs[0]->getDataType() == DataType::tf_float64)
-          ? tf::dispatch::selected_device()
-          : tf::dispatch::device::cpu;
-  const tf::kernel::device dev = (legacy_dev == tf::dispatch::device::cuda)
-                                     ? tf::kernel::device::cuda
-                                     : tf::kernel::device::cpu;
+  tf::kernel::device dev = tf::kernel::device::cpu;
+  if (inputs[0]->getDataType() == DataType::tf_float64) {
+    const KernelType kt = get_global_kernel();
+    if (kt == KernelType::GPU)
+      dev = tf::kernel::device::cuda;
+#ifdef ENABLE_CUDA
+    else if (kt == KernelType::AUTO)
+      dev = tf::kernel::device::cuda;
+#endif
+  }
 
   tf::kernel::kernel_request request{
       tf::kernel::kernel_signature{
